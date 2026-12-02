@@ -85,9 +85,10 @@ Both are ASCII-only and carry the endpoint, the token and
 
 ## Turning it on
 
-1. `php bin/migrate.php` (or apply `sql/schema.sql`) — migration
-   `2026_11_26_0024_collector_tokens` creates the table and seeds the `collector`
-   source.
+1. Migration `2026_11_26_0024_collector_tokens` creates the table and seeds the
+   `collector` source. The container applies it on its next start automatically;
+   on a manually migrated database run `php bin/migrate.php` (or apply
+   `sql/schema.sql`).
 2. **Settings → Collect data → Enable the data collector**.
 3. Check **Settings → Permissions** if a role should not collect
    (`devices.collect` is granted to every role by default).

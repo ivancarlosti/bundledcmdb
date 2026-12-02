@@ -17,7 +17,7 @@ lib/                  shared PHP (no framework)
   db.php              PDO + information_schema helpers
   settings.php        app_settings with DB → ENV → default precedence
   crypto.php          AES-256-GCM for secrets
-  migrate.php         idempotent migrations, ledger, sql/schema.sql drift check
+  migrate.php         idempotent migrations, ledger, advisory lock, sql/schema.sql drift check
   http.php            JSON envelope, ApiError, CSRF, IP/CIDR matching
   locales.php         supported locales + coverage helpers
   session_auth.php    session bootstrap, role guards, CSRF
@@ -50,7 +50,7 @@ bin/
   test-api-users.php  /api/v1/users integration suite (roster + can_users scope)
   test-collector.php  "Collect data" suite (tokens, gates, write path, script)
   bench-devices.php   100k-row query benchmarks
-  docker-entrypoint.sh  container start (owns var/storage, then php-fpm + nginx)
+  docker-entrypoint.sh  container start (migrations, var/storage, then php-fpm + nginx)
 docker/
   .env.example                template — copy it to docker/.env first
   docker-compose.yml          app + external database
@@ -68,8 +68,12 @@ docs/
 ```bash
 cp docker/.env.example docker/.env   # once; set APP_ENCRYPTION_KEY
 docker compose -f docker/docker-compose-bundle.yml up -d --build
-docker compose -f docker/docker-compose-bundle.yml exec app php bin/migrate.php
 ```
+
+`bin/docker-entrypoint.sh` applies the pending migrations before php-fpm starts,
+so the stack is ready when `up` returns (the entrypoint retries while MariaDB is
+still starting). Set `BCMDB_AUTO_MIGRATE=0` in `docker/.env` to skip that step
+and run `php bin/migrate.php` yourself.
 
 * panel: <http://localhost:5600/> (Keycloak is stubbed; to test authenticated
   pages create a session cookie as shown below)
@@ -89,8 +93,9 @@ docker compose -f docker/docker-compose-bundle.yml exec -T db \
 * attachments: with Settings → Storage → Driver = `local` the files land in
   `/var/www/html/var/storage`, bind-mounted from `<checkout>/uploads`
   (`BCMDB_UPLOADS_DIR` in `docker/.env` moves it), so they survive
-  `docker compose down`. `bin/docker-entrypoint.sh` chowns the directory before
-  php-fpm starts, because Docker creates a missing host directory as root.
+  `docker compose down`. `bin/docker-entrypoint.sh` applies the migrations and
+  chowns the directory before php-fpm starts, because Docker creates a missing
+  host directory as root.
   The ceiling is 100 MiB for both drivers (`PANEL_MAX_UPLOAD_BYTES`), with
   nginx at `101m` and PHP at `upload_max_filesize=100M`/`post_max_size=101M`.
 
@@ -107,7 +112,7 @@ curl -H 'Cookie: PHPSESSID=testsess123' http://localhost:5600/panel-api/v1/sessi
 ## CLI
 
 ```bash
-php bin/migrate.php [--dry-run|--status]
+php bin/migrate.php [--dry-run|--status]   # the container runs the plain form on every start
 php bin/check-schema.php        # sql/schema.sql ↔ lib/migrate.php (no database)
 php bin/check-i18n.php          # missing, unknown and dead catalogue keys
 php bin/test-panel-api.php      # panel API integration suite (needs a non-production DB)
@@ -130,14 +135,15 @@ for a laptop: Settings → Storage → Driver → *Local disk*).
    *drops* is still declared in `sql/schema.sql`, or when the ledger in it is not
    up to `migrations()`.
 3. `php bin/migrate.php --dry-run` → 0 pending; a second real run reports
-   `Applied: 0, already present: 20`.
+   `Applied: 0` and everything else as already present (the entrypoint does this
+   on every container start, so a restart is a safe smoke test).
 4. `php bin/check-i18n.php` → passed (floors in the table at the top of the file).
 5. `php bin/test-panel-api.php` → 0 failed (requires a non-production database;
    the suite also covers the role matrix, source move, `source_slug` alias, the
    `physical_disks` contract, the `grid.columns` layout round trip and the
    inventory category registry — duplicate/`invalid_option`, the rename cascade,
    `in_use` + `?reassign_to=`, `last_category` inside a rolled-back transaction,
-   and its own cleanup).
+   the migration advisory lock, and its own cleanup).
 6. `php bin/test-api-users.php` → 0 failed (user roster CRUD/upsert, the
    `can_users` scope, company binding and session revocation; it creates and
    removes its own rows and keys).

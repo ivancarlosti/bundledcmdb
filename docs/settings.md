@@ -452,13 +452,39 @@ php bin/migrate.php --dry-run
 php bin/migrate.php
 ```
 
-Applied versions are recorded in `schema_migrations`; every step is guarded by
-`information_schema` checks because MySQL 8 has no `ADD COLUMN IF NOT EXISTS`.
+The container runs it on its own: `bin/docker-entrypoint.sh` applies the pending
+migrations before php-fpm starts, so pulling a new image and restarting is
+enough to upgrade the schema. Two guards make that safe:
+
+* **Idempotency** — applied versions are recorded in `schema_migrations` and
+  every step is guarded by `information_schema` checks (MySQL 8 has no
+  `ADD COLUMN IF NOT EXISTS`), so a restart on an up-to-date database only reads
+  the ledger.
+* **Advisory lock** — `migrate_run()` takes a MySQL `GET_LOCK()` (named per
+  database) and releases it when done, so several containers that boot at the
+  same time cannot apply the same `ALTER TABLE` or backfill twice. A run that
+  cannot get the lock within 60s changes nothing and fails; the entrypoint logs
+  it and starts the container anyway.
+
+Boot-time behaviour is controlled by environment variables:
+`BCMDB_AUTO_MIGRATE=0` disables it (manual migrations, a maintenance window, or
+a DBA-managed database — see below), `BCMDB_MIGRATE_ATTEMPTS` (default 30) and
+`BCMDB_MIGRATE_DELAY` (default 2s) bound how long the entrypoint waits for a
+database that is still starting. A migration that fails for any other reason
+(missing DDL privileges, a broken step) is logged and the container still starts,
+because the panel renders the "schema not ready" banner and Settings →
+Maintenance can retry it.
+
+The Maintenance **Apply** button uses the same lock, so clicking it while a
+container is booting cannot interleave two runs: it waits up to a minute for the
+boot to finish and then answers `409 migration_in_progress` with the reason,
+which the toast shows verbatim.
+
 For databases where the application user cannot run DDL, a DBA can apply
-`sql/schema.sql` once (it also records the migration versions). Because that
-file records itself as applied, a table it forgets never reaches those
-installations — `php bin/check-schema.php` fails when it and `lib/migrate.php`
-disagree about a table or a version.
+`sql/schema.sql` once (it also records the migration versions) and set
+`BCMDB_AUTO_MIGRATE=0`. Because that file records itself as applied, a table it
+forgets never reaches those installations — `php bin/check-schema.php` fails
+when it and `lib/migrate.php` disagree about a table or a version.
 
 ## Language support
 

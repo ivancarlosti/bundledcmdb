@@ -1815,6 +1815,21 @@ function panel_settings_maintenance_show(array $params = []): array
 }
 
 /**
+ * Re-throw a migration-lock failure as the panel's 409.
+ *
+ * The container entrypoint migrates on every start, so a click here can collide
+ * with a container that is already applying the same versions. That is a
+ * conflict to retry, not a server error — and the 409 carries the timeout
+ * message so the toast explains what to do.
+ *
+ * @return never
+ */
+function panel_migration_lock_conflict(RuntimeException $e): never
+{
+    throw new ApiError('migration_in_progress', $e->getMessage(), 409, ['migration' => 'in_progress']);
+}
+
+/**
  * POST /settings/maintenance/migrate — body `{"dry_run": true}`.
  *
  * The dry run is the default: a schema change has to be asked for explicitly.
@@ -1825,7 +1840,11 @@ function panel_settings_maintenance_migrate(array $params = []): array
     $pdo = db();
     $dryRun = !empty(panel_settings_body()['dry_run']);
 
-    $run = migrate_run($pdo, $dryRun);
+    try {
+        $run = migrate_run($pdo, $dryRun);
+    } catch (RuntimeException $e) {
+        panel_migration_lock_conflict($e);
+    }
     $payload = panel_settings_maintenance_payload();
 
     if (!$dryRun && $run['applied'] !== []) {

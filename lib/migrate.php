@@ -301,6 +301,58 @@ function migrate_applied(PDO $pdo): array
     $rows = $pdo->query('SELECT version FROM schema_migrations ORDER BY version')->fetchAll();
     return array_map(static fn (array $r): string => (string) $r['version'], $rows);
 }
+
+/**
+ * Name of the advisory lock that serialises migration runs.
+ *
+ * Every container applies migrations from its entrypoint, so a scaled
+ * deployment (or a stack recreated with `--force-recreate`) can start several
+ * runs at the same moment. A create-only step is harmless when it runs twice,
+ * but the `ALTER TABLE` steps, the backfills and the ledger insert are not: two
+ * processes both see a version as pending, both run its DDL, and the loser
+ * fails on the `schema_migrations` primary key — or a backfill runs twice.
+ * `GET_LOCK()` is server-wide, held per connection, and released by the server
+ * when the connection closes, so a container killed mid-migration cannot leave
+ * the schema locked.
+ *
+ * The database is part of the name so two installations sharing one database
+ * server do not wait for each other; the hash keeps the name inside MySQL's
+ * 64-character limit.
+ */
+function migrate_lock_name(PDO $pdo): string
+{
+    $database = (string) $pdo->query('SELECT DATABASE()')->fetchColumn();
+    return 'bcmdb-migrate-' . substr(sha1(DB_HOST . ':' . $database), 0, 24);
+}
+
+/**
+ * Take the migration lock, waiting up to $timeout seconds.
+ *
+ * @return string 'acquired' | 'timeout' | 'unavailable' (the server refused
+ *                GET_LOCK; migrations then run unserialised, as before)
+ */
+function migrate_lock(PDO $pdo, int $timeout = 60): string
+{
+    $stmt = $pdo->prepare('SELECT GET_LOCK(?, ?)');
+    $stmt->execute([migrate_lock_name($pdo), max(1, $timeout)]);
+    $result = $stmt->fetchColumn();
+    if ($result === null || $result === false) {
+        return 'unavailable';
+    }
+    return (int) $result === 1 ? 'acquired' : 'timeout';
+}
+
+/** Release the migration lock (the server drops it with the connection too). */
+function migrate_unlock(PDO $pdo): void
+{
+    try {
+        $stmt = $pdo->prepare('SELECT RELEASE_LOCK(?)');
+        $stmt->execute([migrate_lock_name($pdo)]);
+    } catch (Throwable) {
+        // Connection gone: the server released the lock with it.
+    }
+}
+
 function migrate_note(string $message): void
 {
     $GLOBALS['bcmdb_migrate_log'] ??= [];
@@ -375,38 +427,67 @@ function migrate_assets_id_type(PDO $pdo): string
 /**
  * Run all pending migrations.
  *
+ * Without `$dryRun` the run is serialised with the advisory lock from
+ * `migrate_lock()`: the entrypoint applies migrations on every container start,
+ * so two replicas can boot at the same time. A run that cannot get the lock
+ * within `$lockTimeout` seconds changes nothing and throws — the loser of a
+ * concurrent boot must not run the same `ALTER TABLE` a second time.
+ *
  * @return array{applied: list<string>, skipped: list<string>, dry_run: bool, log: list<string>}
+ * @throws RuntimeException when another process holds the migration lock.
  */
-function migrate_run(PDO $pdo, bool $dryRun = false): array
+function migrate_run(PDO $pdo, bool $dryRun = false, int $lockTimeout = 60): array
 {
-    $ledgerExisted = migrate_ledger_exists($pdo);
-    if (!$dryRun && !$ledgerExisted) {
-        migrate_ensure_ledger($pdo);
-    }
-    $applied = $ledgerExisted ? migrate_applied($pdo) : [];
-
-    $result = ['applied' => [], 'skipped' => [], 'dry_run' => $dryRun, 'log' => []];
-    $GLOBALS['bcmdb_migrate_log'] = [];
-
-    foreach (migrations() as $version => $migration) {
-        if (in_array($version, $applied, true)) {
-            $result['skipped'][] = $version;
-            continue;
+    $locked = false;
+    if (!$dryRun) {
+        $lock = migrate_lock($pdo, $lockTimeout);
+        if ($lock === 'timeout') {
+            throw new RuntimeException(
+                'Another process is applying migrations (waited ' . $lockTimeout
+                . 's for the schema lock). Nothing was changed; retry once it finishes.'
+            );
         }
-        $result['applied'][] = $version;
-        if ($dryRun) {
-            migrate_note('would run ' . $version . ' — ' . $migration['description']);
-            continue;
-        }
-        migrate_note('running ' . $version . ' — ' . $migration['description']);
-        ($migration['run'])($pdo);
-        $stmt = $pdo->prepare('INSERT IGNORE INTO schema_migrations (version) VALUES (?)');
-        $stmt->execute([$version]);
-        migrate_note('applied ' . $version);
+        $locked = $lock === 'acquired';
     }
 
-    $result['log'] = migrate_log_take();
-    return $result;
+    try {
+        $ledgerExisted = migrate_ledger_exists($pdo);
+        if (!$dryRun && !$ledgerExisted) {
+            migrate_ensure_ledger($pdo);
+        }
+        $applied = $ledgerExisted ? migrate_applied($pdo) : [];
+
+        $result = ['applied' => [], 'skipped' => [], 'dry_run' => $dryRun, 'log' => []];
+        $GLOBALS['bcmdb_migrate_log'] = [];
+
+        if (!$dryRun && !$locked) {
+            migrate_note('warning: GET_LOCK unavailable, running without the migration lock');
+        }
+
+        foreach (migrations() as $version => $migration) {
+            if (in_array($version, $applied, true)) {
+                $result['skipped'][] = $version;
+                continue;
+            }
+            $result['applied'][] = $version;
+            if ($dryRun) {
+                migrate_note('would run ' . $version . ' — ' . $migration['description']);
+                continue;
+            }
+            migrate_note('running ' . $version . ' — ' . $migration['description']);
+            ($migration['run'])($pdo);
+            $stmt = $pdo->prepare('INSERT IGNORE INTO schema_migrations (version) VALUES (?)');
+            $stmt->execute([$version]);
+            migrate_note('applied ' . $version);
+        }
+
+        $result['log'] = migrate_log_take();
+        return $result;
+    } finally {
+        if ($locked) {
+            migrate_unlock($pdo);
+        }
+    }
 }
 
 /**

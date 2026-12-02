@@ -2,7 +2,10 @@
 #
 #   cp docker/.env.example docker/.env   # once; set APP_ENCRYPTION_KEY + Keycloak
 #   docker compose -f docker/docker-compose-bundle.yml up -d
-#   docker compose -f docker/docker-compose-bundle.yml exec app php bin/migrate.php
+#
+# Schema migrations run from the app entrypoint on every start (idempotent), so
+# there is no manual `php bin/migrate.php` step after `up`. Set
+# BCMDB_AUTO_MIGRATE=0 in docker/.env to keep them manual.
 #
 # Panel: http://localhost:5600/
 # API:   http://localhost:5600/api/v1/health
@@ -68,6 +71,10 @@ services:
       DB_NAME: ${BUNDLE_DB_NAME:-bundledcmdb}
       DB_USERNAME: ${BUNDLE_DB_USER:-cmdb}
       DB_PASSWORD: ${BUNDLE_DB_PASSWORD:-cmdb}
+      # Applied by bin/docker-entrypoint.sh before php-fpm starts (idempotent;
+      # the database above is already healthy thanks to depends_on). Set to 0 to
+      # migrate by hand with `docker compose ... exec app php bin/migrate.php`.
+      BCMDB_AUTO_MIGRATE: ${BCMDB_AUTO_MIGRATE:-1}
       # Generate once with: openssl rand -base64 32
       APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:-}
       APP_DEFAULT_LOCALE: ${APP_DEFAULT_LOCALE:-pt-BR}

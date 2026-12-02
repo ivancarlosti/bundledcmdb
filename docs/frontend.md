@@ -60,10 +60,10 @@ covered by `e2e/smoke.spec.ts`.
 ## Local development
 
 ```bash
-# 1. backend + bundled database
+# 1. backend + bundled database (the app container applies the migrations at
+#    start; set BCMDB_AUTO_MIGRATE=0 in docker/.env to run them by hand)
 cp docker/.env.example docker/.env   # once; APP_ENCRYPTION_KEY + Keycloak values
 docker compose -f docker/docker-compose-bundle.yml up -d --build
-docker compose -f docker/docker-compose-bundle.yml exec app php bin/migrate.php
 
 # 2. SPA dev server (proxies /panel-api and /auth to the container)
 cd ui

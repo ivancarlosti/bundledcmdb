@@ -2672,6 +2672,36 @@ try {
     check(($dryRun['meta']['dry_run'] ?? false) === true, 'maintenance: dry run is the default shape');
     check(is_array($dryRun['meta']['log'] ?? null), 'maintenance: the migration log is returned');
 
+    // The container applies migrations from its entrypoint on every start, so
+    // two replicas can boot together. A second connection holds the advisory
+    // lock here; the run must refuse *before* any DDL instead of racing it.
+    $lockName = migrate_lock_name($pdo);
+    $lockHolder = new PDO(db_dsn(), DB_USER, DB_PASS, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $acquire = $lockHolder->prepare('SELECT GET_LOCK(?, 5)');
+    $acquire->execute([$lockName]);
+    check((int) $acquire->fetchColumn() === 1, 'migrations: the suite can hold the advisory lock');
+    try {
+        migrate_run($pdo, false, 1);
+        check(false, 'migrations: a concurrent run is refused');
+    } catch (RuntimeException $e) {
+        check(str_contains($e->getMessage(), 'schema lock'), 'migrations: a concurrent run is refused');
+    }
+    // The panel maps a held lock to 409 (panel_migration_lock_conflict); the
+    // wait is not exercised here, the lock assertions above cover the domain.
+    try {
+        panel_migration_lock_conflict(new RuntimeException('held'));
+        check(false, 'migrations: a held lock reaches the panel as 409');
+    } catch (ApiError $e) {
+        check(
+            $e->status === 409 && $e->errorCode === 'migration_in_progress',
+            'migrations: a held lock reaches the panel as 409'
+        );
+    }
+    $release = $lockHolder->prepare('SELECT RELEASE_LOCK(?)');
+    $release->execute([$lockName]);
+    check(migrate_lock($pdo, 1) === 'acquired', 'migrations: the lock is free again once the holder releases it');
+    migrate_unlock($pdo);
+
     // --- saved views (CRUD, per user) --------------------------------------
     $viewId = 0;
     try {

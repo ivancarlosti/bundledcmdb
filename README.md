@@ -57,10 +57,16 @@ cp docker/.env.example docker/.env
 docker compose -f docker/docker-compose.yml pull
 docker compose -f docker/docker-compose.yml up -d
 ```
-* Apply the schema migrations (idempotent; safe to re-run):
+* Pending schema migrations are applied **automatically at container start**
+  (`bin/docker-entrypoint.sh` → `bin/migrate.php`; idempotent, so it also runs
+  on every restart). To inspect or re-apply them by hand:
 ```
+docker compose -f docker/docker-compose.yml exec app php bin/migrate.php --status
 docker compose -f docker/docker-compose.yml exec app php bin/migrate.php
 ```
+  Set `BCMDB_AUTO_MIGRATE=0` in `docker/.env` to keep migrations manual — the
+  route for a database user without DDL privileges, where a DBA applies
+  `sql/schema.sql` instead.
 
 ### Bundled database (MariaDB in the same project)
 
@@ -75,8 +81,12 @@ curl -o docker/.env.example             https://raw.githubusercontent.com/ivanca
 curl -o sql/legacy.sql                  https://raw.githubusercontent.com/ivancarlosti/bundledcmdb/main/sql/legacy.sql
 cp docker/.env.example docker/.env
 docker compose -f docker/docker-compose-bundle.yml up -d
-docker compose -f docker/docker-compose-bundle.yml exec app php bin/migrate.php
 ```
+
+No migration step: the app container applies them on start, after MariaDB
+reports healthy (`depends_on: condition: service_healthy`). `up -d` is enough
+for a fresh install and for an upgrade; the first request can only arrive once
+the schema is up to date.
 
 The database credentials come from `BUNDLE_DB_NAME`, `BUNDLE_DB_USER`,
 `BUNDLE_DB_PASSWORD`, `BUNDLE_DB_ROOT_PASSWORD` and `BUNDLE_DB_PORT` (defaults in
@@ -137,10 +147,13 @@ the file); change them before exposing the stack. The panel is published on
 * **Dynamic custom fields** (EAV) — text, textarea, integer, decimal, date,
   datetime, boolean, single/multi choice, e-mail, URL, IP; validation, unique
   constraints, per-role editing, per-locale labels, grid columns and search.
-* **Schema migrations** — `bin/migrate.php` (+ Settings → Maintenance button),
-  `sql/schema.sql` for DBA-managed databases (`php bin/check-schema.php`
-  keeps the two in step). No manual `ALTER TABLE` needed. `/api/v1/health`
-  reports the version the image was built with.
+* **Schema migrations** — applied automatically when the container starts
+  (`bin/docker-entrypoint.sh` → `bin/migrate.php`, idempotent, serialised with a
+  database advisory lock; opt out with `BCMDB_AUTO_MIGRATE=0`), re-runnable by
+  hand (`php bin/migrate.php --status|--dry-run`) and from Settings →
+  Maintenance. `sql/schema.sql` covers DBA-managed databases
+  (`php bin/check-schema.php` keeps the two in step). No manual `ALTER TABLE`
+  needed.
 
 ### New environment variables
 
@@ -155,6 +168,8 @@ the file); change them before exposing the stack. The panel is published on
 | `KEYCLOAK_PANEL_REDIRECT_URI` | Callback registered for `/auth/callback`. Empty = derive `https://<host>/auth/callback` from the request |
 | `DB_PORT` | Optional non-default database port |
 | `BCMDB_UPLOADS_DIR` | Host directory bind-mounted at `/var/www/html/var/storage` for `storage.driver=local` (default `../uploads`, i.e. `<checkout>/uploads`) |
+| `BCMDB_AUTO_MIGRATE` | `1` (default) applies pending migrations from the container entrypoint on every start; `0` leaves the schema to you (DBA-managed databases, maintenance windows) |
+| `BCMDB_MIGRATE_ATTEMPTS` | How often the entrypoint retries while the database is still starting (default `30`); with `BCMDB_MIGRATE_DELAY` (seconds, default `2`) it bounds the wait |
 
 Object storage has no environment tier: S3 region/bucket/endpoint/keys are set
 under **Settings → Storage**, stored in `app_settings` with the secret encrypted
