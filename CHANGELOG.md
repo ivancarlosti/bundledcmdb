@@ -1,3 +1,10 @@
+## [16.9.1](https://github.com/ivancarlosti/bundledcmdb/compare/v16.9.0...v16.9.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **logs:** guard audit `changes` map against non-pair values ([7c99c90](https://github.com/ivancarlosti/bundledcmdb/commit/7c99c90df9e6133cc3879c4c77890282fd38fc8d)), closes [#4](https://github.com/ivancarlosti/bundledcmdb/issues/4)
+
 # [16.9.0](https://github.com/ivancarlosti/bundledcmdb/compare/v16.8.0...v16.9.0) (2026-12-03)
 
 
