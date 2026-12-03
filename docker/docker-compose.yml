@@ -14,10 +14,18 @@ services:
       - DB_NAME=${DB_NAME}
       - DB_USERNAME=${DB_USERNAME}
       - DB_PASSWORD=${DB_PASSWORD}
+      # Applied by bin/docker-entrypoint.sh before php-fpm starts (idempotent,
+      # serialised with a database advisory lock). Set to 0 to migrate by hand:
+      #   docker compose -f docker/docker-compose.yml exec app php bin/migrate.php
+      - BCMDB_AUTO_MIGRATE=${BCMDB_AUTO_MIGRATE:-1}
       - APP_VERSION=${APP_VERSION}
       - APP_ENCRYPTION_KEY=${APP_ENCRYPTION_KEY}
       - APP_DEFAULT_LOCALE=${APP_DEFAULT_LOCALE}
       - APP_TIMEZONE=${APP_TIMEZONE}
+      # Production-safe defaults: set APP_ENV=development + APP_DEV_LOGIN=1 in
+      # docker/.env for local work (never enable the dev login in production).
+      - APP_ENV=${APP_ENV:-production}
+      - APP_DEV_LOGIN=${APP_DEV_LOGIN:-0}
       # S3/object storage is configured at Settings → Storage (stored in the
       # database, secret encrypted with APP_ENCRYPTION_KEY); no S3 env vars.
       - KEYCLOAK_BASE_URL=${KEYCLOAK_BASE_URL}
@@ -25,6 +33,8 @@ services:
       - KEYCLOAK_CLIENT_ID=${KEYCLOAK_CLIENT_ID}
       - KEYCLOAK_CLIENT_SECRET=${KEYCLOAK_CLIENT_SECRET}
       - KEYCLOAK_REDIRECT_URI=${KEYCLOAK_REDIRECT_URI}
+      # SPA callback (/auth/callback); empty = derive https://<host>/auth/callback.
+      - KEYCLOAK_PANEL_REDIRECT_URI=${KEYCLOAK_PANEL_REDIRECT_URI:-}
     volumes:
       # Attachments for storage.driver=local. Relative to this file, so the
       # default is <checkout>/uploads; set BCMDB_UPLOADS_DIR in .env to move it.
