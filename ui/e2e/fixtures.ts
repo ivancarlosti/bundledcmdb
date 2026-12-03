@@ -796,6 +796,13 @@ export type MockOptions = {
   session?: Record<string, unknown>;
   /** Replaces the `GET /collect` payload (active download, expiry, …). */
   collect?: Record<string, unknown>;
+  /**
+   * Replaces the audit rows (`GET /logs`) — a row whose `changes` is not a pair
+   * (a legacy `{"Status": null}`) is how the Logs screen used to blank out.
+   */
+  logRows?: unknown[];
+  /** Replaces the device history rows (`GET /devices/{id}/events`). */
+  deviceEvents?: unknown[];
   pages?: number;
   total?: number;
 };
@@ -883,9 +890,10 @@ export async function mockPanel(page: Page, options: MockOptions = {}): Promise<
   );
 
   // Audit log. `/logs/purge` is registered last so it wins over the list route.
-  await page.route('**/panel-api/v1/logs**', (route) =>
-    json(route, { rows: LOG_ROWS, total: LOG_ROWS.length, page: 1, per_page: 50, pages: 1 }, LOGS_META),
-  );
+  await page.route('**/panel-api/v1/logs**', (route) => {
+    const rows = options.logRows ?? LOG_ROWS;
+    return json(route, { rows, total: rows.length, page: 1, per_page: 50, pages: 1 }, LOGS_META);
+  });
   await page.route('**/panel-api/v1/logs/purge', (route) =>
     json(route, {
       deleted: 2,
@@ -1091,7 +1099,10 @@ export async function mockPanel(page: Page, options: MockOptions = {}): Promise<
   // Registered last: Playwright gives the newest route priority, and
   // `/devices/{id}/events` would otherwise be answered by the `/devices/**`
   // detail stub.
-  await page.route('**/panel-api/v1/devices/*/events*', (route) => json(route, { rows: EVENTS, total: EVENTS.length }));
+  await page.route('**/panel-api/v1/devices/*/events*', (route) => {
+    const rows = options.deviceEvents ?? EVENTS;
+    return json(route, { rows, total: rows.length });
+  });
 }
 
 // --- Settings -------------------------------------------------------------

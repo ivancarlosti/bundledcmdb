@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { mockPanel } from './fixtures';
+import { LOG_ROWS, mockPanel } from './fixtures';
 
 const SUPERADMIN = {
   role: 'superadmin',
@@ -77,5 +77,36 @@ test.describe('audit log', () => {
 
     await expect(page.getByRole('heading', { name: 'Audit log' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Purge history' })).toHaveCount(0);
+  });
+
+  /**
+   * `asset_events.changes` is free-form JSON. A row stored as `{"Status": null}`
+   * used to make the cell read `pair[0]` of `null` while React rendered, and the
+   * route ErrorBoundary replaced the whole screen with "Something went wrong!" —
+   * one legacy field hid every event. The row now renders, with the side that was
+   * not recorded marked (`—`), and a lone value reads as the new side.
+   */
+  test('renders a row whose stored change is not a pair', async ({ page }) => {
+    const failures: string[] = [];
+    page.on('console', (message) => {
+      if (message.type() === 'error') {
+        failures.push(message.text());
+      }
+    });
+    page.on('pageerror', (error) => failures.push(error.message));
+
+    await mockPanel(page, {
+      logRows: [
+        { ...LOG_ROWS[0], changes: { Status: null } },
+        { ...LOG_ROWS[1], changes: { 'general.default_theme': 'dark' } },
+      ],
+    });
+
+    await page.goto('/app/logs');
+
+    await expect(page.getByRole('heading', { name: 'Audit log' })).toBeVisible();
+    await expect(page.getByText('Status: — → —')).toBeVisible();
+    await expect(page.getByText('general.default_theme: — → dark')).toBeVisible();
+    expect(failures).toEqual([]);
   });
 });

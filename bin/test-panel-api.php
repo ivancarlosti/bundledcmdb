@@ -227,6 +227,40 @@ check(
     json_encode(asset_event_diff(['PhysicalDisks' => '[]'], ['PhysicalDisks' => '[{"number":0}]']))
 );
 
+// The `changes` column is free-form JSON, so the serialiser publishes only the
+// pairs the SPA can read: a row with `{"Status": null}` used to reach the Logs
+// screen and throw `Cannot read properties of null (reading '0')` mid-render,
+// blanking the page.
+check(
+    asset_events_change_pairs(['SN' => ['A', 'B'], 'Status' => [null, 'In Stock']])
+        === ['SN' => ['A', 'B'], 'Status' => [null, 'In Stock']],
+    'events: a well-formed diff is published untouched'
+);
+check(
+    asset_events_change_pairs(['Status' => null]) === [],
+    'events: a field with no value at all is dropped',
+    json_encode(asset_events_change_pairs(['Status' => null]))
+);
+check(
+    asset_events_change_pairs(['SN' => 'SN-0007']) === ['SN' => [null, 'SN-0007']],
+    'events: a lone value is the new side of the diff',
+    json_encode(asset_events_change_pairs(['SN' => 'SN-0007']))
+);
+check(
+    asset_events_change_pairs(['HDsSpacesGB' => [0, 512]]) === ['HDsSpacesGB' => ['0', '512']],
+    'events: numbers are published as text and zero survives',
+    json_encode(asset_events_change_pairs(['HDsSpacesGB' => [0, 512]]))
+);
+check(
+    asset_events_change_pairs(['PhysicalDisks' => ['a', 'b', 'c'], 'raw' => ['nested' => true]]) === [],
+    'events: a list of another length and a nested object are not a diff',
+    json_encode(asset_events_change_pairs(['PhysicalDisks' => ['a', 'b', 'c'], 'raw' => ['nested' => true]]))
+);
+check(
+    asset_events_change_pairs(null) === [] && asset_events_change_pairs('{"SN":["A","B"]}') === [],
+    'events: a null or non-JSON column decodes to an empty diff'
+);
+
 // --- physical disks (no database needed) -----------------------------------
 // The agent payload is forgiving on input (camelCase, `size`/`free`, no
 // `used_gb`) and canonical on output: snake_case keys, sorted by slot, with

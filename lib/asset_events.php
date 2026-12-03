@@ -98,6 +98,64 @@ function asset_event_diff(array $before, array $after): array
     return $changes;
 }
 
+/**
+ * One side of a recorded change as text.
+ *
+ * `asset_event_diff()` already casts both sides to string, so this only has to
+ * cope with what somebody else may have written into the column: a number, a
+ * boolean, or nothing at all (`false` is published as `0`, not as `''`, so the
+ * Logs screen can tell "off" from "unset").
+ */
+function asset_event_text(mixed $value): ?string
+{
+    return match (true) {
+        $value === null => null,
+        is_string($value) => $value,
+        is_bool($value) => $value ? '1' : '0',
+        is_int($value), is_float($value) => (string) $value,
+        default => null,
+    };
+}
+
+/**
+ * The `changes` column, decoded into the `{field: [old, new]}` shape the API
+ * promises.
+ *
+ * The column is free-form JSON: an audit row written by an older release, an
+ * import or a hand-run `UPDATE` can hold `{"Status": null}` or a bare scalar
+ * instead of a pair, and the SPA reads `pair[0]`/`pair[1]` while rendering —
+ * one such field used to blank the whole Logs screen. The two sides of the
+ * contract are fixed here instead: a two-element list is a pair, a lone value is
+ * the *new* side of a diff (that is what recording only the result means), and
+ * anything else (a nested object, a list of another length, a pair of two
+ * `null`s) carries no readable change and is dropped.
+ *
+ * @return array<string, array{0: ?string, 1: ?string}>
+ */
+function asset_events_change_pairs(mixed $decoded): array
+{
+    if (!is_array($decoded)) {
+        return [];
+    }
+
+    $pairs = [];
+    foreach ($decoded as $field => $value) {
+        if (is_array($value) && array_is_list($value) && count($value) === 2) {
+            $pair = [asset_event_text($value[0]), asset_event_text($value[1])];
+        } elseif ($value === null || is_scalar($value)) {
+            $pair = [null, asset_event_text($value)];
+        } else {
+            continue;
+        }
+
+        if ($pair[0] === null && $pair[1] === null) {
+            continue;
+        }
+        $pairs[(string) $field] = $pair;
+    }
+    return $pairs;
+}
+
 /** True when the audit table exists (0010 applied). */
 function asset_events_ready(PDO $pdo): bool
 {
@@ -276,7 +334,7 @@ function asset_events_decode_rows(array $rows): array
             'asset_id'   => ($row['asset_id'] ?? null) === null ? null : (int) $row['asset_id'],
             'action'     => (string) $row['action'],
             'actor'      => (string) $row['actor'],
-            'changes'    => is_array($decoded) ? $decoded : [],
+            'changes'    => asset_events_change_pairs($decoded),
             'note'       => ($row['note'] ?? null) === null ? null : (string) $row['note'],
             // Stored in UTC, published as ISO-8601 like every other timestamp.
             'created_at' => asset_iso_datetime((string) $row['created_at']) ?? '',

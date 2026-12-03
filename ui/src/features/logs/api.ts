@@ -19,7 +19,14 @@ export type LogFilters = {
   per_page?: number;
 };
 
-/** One audit row. `changes` is `{field: [old, new]}` like the device history. */
+/**
+ * One audit row. `changes` is `{field: [old, new]}` like the device history.
+ *
+ * The type says what the API promises (`asset_events_change_pairs()` drops
+ * anything that is not a pair), not what every stored row contains: read it with
+ * `changeEntries()`/`summarizeChanges()` from `@/lib/changes`, which cope with a
+ * `null` map or a field that is not a pair instead of throwing mid-render.
+ */
 export type LogRow = {
   id: number;
   asset_id: number | null;

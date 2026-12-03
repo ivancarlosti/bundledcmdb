@@ -107,6 +107,45 @@ test.describe('device history', () => {
     await expect(history).toContainText('Created');
     await expect(history).toContainText('admin@example.com');
   });
+
+  /**
+   * Same defensive read as the Logs screen: `changes` is free-form JSON, and a
+   * legacy row (`{"Status": null}`, or a lone value) must not throw while the
+   * list renders — the ErrorBoundary would replace the detail page, history and
+   * all. `∅` is what the history already shows for a side it has no value for.
+   */
+  test('renders a legacy row whose change is not a pair', async ({ page }) => {
+    await mockPanel(page, {
+      deviceEvents: [
+        {
+          id: 3,
+          asset_id: 7,
+          action: 'update',
+          actor: 'qa@example.com',
+          changes: { Status: null },
+          note: null,
+          created_at: '2026-11-02T12:05:00Z',
+        },
+        {
+          id: 2,
+          asset_id: 7,
+          action: 'update',
+          actor: 'qa@example.com',
+          changes: { SN: 'SN-0007' },
+          note: null,
+          created_at: '2026-11-02T12:00:00Z',
+        },
+      ],
+    });
+
+    await page.goto('/app/devices/7');
+
+    const history = page.getByTestId('device-history');
+    await expect(history).toBeVisible();
+    await expect(history.locator(':scope > li')).toHaveCount(2);
+    await expect(history).toContainText('∅ → ∅');
+    await expect(history).toContainText('∅ → SN-0007');
+  });
 });
 
 /**

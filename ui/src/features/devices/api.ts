@@ -504,7 +504,10 @@ export function bulkDevices(op: BulkOp, ids: number[], options: BulkOptions = {}
  *
  * `changes` is keyed by the schema column (`SN`, `Status`, …), which is the same
  * spelling as `MetaColumn.key`, so the detail page can label it with the grid's
- * own `col_*` translation instead of a second dictionary.
+ * own `col_*` translation instead of a second dictionary. The server normalises
+ * it (`asset_events_change_pairs()`), but the column is free-form JSON: read it
+ * with `changeEntries()` from `@/lib/changes`, which skips what is not a pair
+ * instead of throwing while the list renders.
  */
 export type DeviceEvent = {
   id: number;

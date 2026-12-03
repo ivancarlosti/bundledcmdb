@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { PanelApiError } from '@/api/client';
 import { Alert, Button, Spinner } from '@/components/ui';
 import { useCurrentSession } from '@/features/auth/SessionContext';
+import { changeEntries } from '@/lib/changes';
 import { formatBytes, formatDateTime } from '@/lib/format';
 
 import type { DeviceDetail, MetaColumn, MetaPayload } from './api';
@@ -475,28 +476,36 @@ function HistorySection({ device, meta }: { device: DeviceDetail; meta: MetaPayl
         <p className="m-0 mt-2 text-sm text-[var(--color-muted)]">{t('ui_history_empty')}</p>
       ) : (
         <ol className="m-0 mt-2 list-none p-0" data-testid="device-history">
-          {events.map((event) => (
-            <li key={event.id} className="border-b border-[var(--color-border)] py-2 last:border-b-0">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <span className="text-sm font-medium">
-                  {t(`ui_ev_${event.action}`, { defaultValue: event.action })}
-                </span>
-                <span className="text-xs whitespace-nowrap text-[var(--color-muted)]">
-                  {formatDateTime(event.created_at, locale)} · {event.actor}
-                </span>
-              </div>
-              {Object.keys(event.changes).length === 0 ? null : (
-                <ul className="m-0 mt-1 list-none p-0 text-xs text-[var(--color-muted)]">
-                  {Object.entries(event.changes).map(([column, [oldValue, newValue]]) => (
-                    <li key={column}>
-                      <span className="font-medium">{labelFor(column)}</span>: {valueFor(column, oldValue)} →{' '}
-                      {valueFor(column, newValue)}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </li>
-          ))}
+          {events.map((event) => {
+            // `changes` is free-form JSON on the wire: it can hold a `null` map
+            // or a field that is not a pair (a legacy row), and reading it here
+            // as `Object.entries(...)`/`[column, [old, new]]` threw and blanked
+            // the page. `changeEntries()` reads anything and skips what is not a
+            // diff.
+            const entries = changeEntries(event.changes);
+            return (
+              <li key={event.id} className="border-b border-[var(--color-border)] py-2 last:border-b-0">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="text-sm font-medium">
+                    {t(`ui_ev_${event.action}`, { defaultValue: event.action })}
+                  </span>
+                  <span className="text-xs whitespace-nowrap text-[var(--color-muted)]">
+                    {formatDateTime(event.created_at, locale)} · {event.actor}
+                  </span>
+                </div>
+                {entries.length === 0 ? null : (
+                  <ul className="m-0 mt-1 list-none p-0 text-xs text-[var(--color-muted)]">
+                    {entries.map((entry) => (
+                      <li key={entry.field}>
+                        <span className="font-medium">{labelFor(entry.field)}</span>: {valueFor(entry.field, entry.old)}{' '}
+                        → {valueFor(entry.field, entry.next)}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            );
+          })}
         </ol>
       )}
     </div>

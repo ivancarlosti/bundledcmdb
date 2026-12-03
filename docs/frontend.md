@@ -139,7 +139,7 @@ the server-side guard.
 | `PATCH/DELETE /panel-api/v1/settings/categories/{id}` | rename (the items follow, `meta.items`; the row loses its `label_key`) / delete with `?reassign_to=Other` (`409 in_use`, `409 last_category`, `422 invalid_target`) |
 | `GET /panel-api/v1/settings/maintenance` | migration status, PHP/DB/encryption diagnostics, cron hints |
 | `POST /panel-api/v1/settings/maintenance/migrate` | runs the migration runner; `{"dry_run": true}` is the default |
-| `GET /panel-api/v1/logs` | audit rows (admin+), filters `q`/`action`/`entity`/`actor`/`company`/`from`/`to`/`page`/`per_page`; `meta` carries the filter options, retention and last purge |
+| `GET /panel-api/v1/logs` | audit rows (admin+), filters `q`/`action`/`entity`/`actor`/`company`/`from`/`to`/`page`/`per_page`; `meta` carries the filter options, retention and last purge. `changes` is normalised to `{field: [old, new]}` (`null` when a side was not recorded): a legacy `{"Status": null}`, a lone scalar or a non-pair list is dropped instead of reaching the SPA |
 | `POST /panel-api/v1/logs/purge` | superadmin: `{"before": "YYYY-MM-DD", "dry_run": true}` deletes (or counts) everything older than that day |
 | `GET /panel-api/v1/users` | directory for the device form's company-filtered e-mail dropdown (manager+; a company-bound caller always sees its own company) |
 | `GET /panel-api/v1/assets` · `/systems` | inventory list (`assets.view`/`systems.view`): filters `q`/`status`/`category`/`common_usage`/`company`, server-side sort and paging; rows carry `users[]` |

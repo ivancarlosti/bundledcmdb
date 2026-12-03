@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 
 import { Alert, Button, Field, Input, Select, Spinner } from '@/components/ui';
 import { useCurrentSession } from '@/features/auth/SessionContext';
+import { summarizeChanges } from '@/lib/changes';
 
 import type { LogRow } from './api';
 import { useLogs, usePurgeLogs } from './useLogs';
@@ -55,18 +56,13 @@ const EMPTY_FILTERS: FilterState = { q: '', action: '', entity: '', company: '',
 /**
  * Human-readable summary of a row: the changed fields, or the note when the
  * action does not carry a diff (a rotation, a purge).
+ *
+ * `summarizeChanges()` owns the reading of the `changes` map: it is free-form
+ * JSON on the wire, and a single malformed field used to throw here while React
+ * was rendering, blanking the whole screen.
  */
 function rowDetails(row: LogRow): string {
-  const parts: string[] = [];
-  for (const [field, pair] of Object.entries(row.changes ?? {})) {
-    const old = pair[0] ?? '—';
-    const next = pair[1] ?? '—';
-    parts.push(`${field}: ${old} → ${next}`);
-  }
-  if (row.note !== null && row.note !== '') {
-    parts.push(row.note);
-  }
-  return parts.join(' · ');
+  return summarizeChanges(row.changes, row.note);
 }
 
 export function LogsPage() {
