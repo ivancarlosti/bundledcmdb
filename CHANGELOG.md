@@ -1,3 +1,10 @@
+# [16.9.0](https://github.com/ivancarlosti/bundledcmdb/compare/v16.8.0...v16.9.0) (2026-12-03)
+
+
+### Features
+
+* **inventory:** translate shipped categories and re-add defaults ([550edcd](https://github.com/ivancarlosti/bundledcmdb/commit/550edcd81089e6a9d9508c681376db0d405a0ced))
+
 # [16.8.0](https://github.com/ivancarlosti/bundledcmdb/compare/v16.7.0...v16.8.0) (2026-12-03)
 
 
