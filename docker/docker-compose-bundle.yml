@@ -54,7 +54,7 @@ services:
     # Published image by default, so a copied docker/ + sql/ folder needs no
     # source; `--build` still works from a checkout because the Dockerfile lives
     # one level up.
-    image: ${BCMDB_IMAGE:-git.icc.gg/ivancarlos/bundledcmdb:latest}
+    image: ghcr.io/ivancarlosti/bundledcmdb:${APP_VERSION:-latest}
     build:
       context: ..
       dockerfile: Dockerfile

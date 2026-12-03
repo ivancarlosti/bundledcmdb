@@ -1,8 +1,8 @@
 name: bundledcmdb
 
 services:
-  app:
-    image: git.icc.gg/ivancarlos/bundledcmdb:latest
+  bundledcmdb:
+    image: ghcr.io/ivancarlosti/bundledcmdb:${APP_VERSION:-latest}
     env_file: .env
     container_name: bundledcmdb
     restart: unless-stopped
