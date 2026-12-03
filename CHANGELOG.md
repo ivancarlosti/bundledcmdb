@@ -1,3 +1,10 @@
+# [16.8.0](https://github.com/ivancarlosti/bundledcmdb/compare/v16.7.0...v16.8.0) (2026-12-03)
+
+
+### Features
+
+* **docker:** migrate image registry to GHCR and parameterize image version ([e2766fb](https://github.com/ivancarlosti/bundledcmdb/commit/e2766fb9be5e1cfa6c3a72655c64e6b36fd37ce2))
+
 # [16.7.0](https://github.com/ivancarlosti/bundledcmdb/compare/v16.6.1...v16.7.0) (2026-12-02)
 
 
