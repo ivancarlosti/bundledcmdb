@@ -116,7 +116,13 @@ function inventory_status_values(): array
  * migration `2026_11_26_0026` has no table: that means "cannot verify" and every
  * category is accepted, so an unmigrated installation keeps working.
  *
- * @return list<array{id: int, kind: string, name: string, sort_order: int}>
+ * `label_key` (migration `2026_12_02_0028`) is the catalogue key of a *shipped*
+ * default: the screens resolve `t(label_key)` and fall back to `name`, so the
+ * vocabulary follows the reader's language while the stored name — what items,
+ * exports, URLs and the API carry — stays canonical. A name an admin typed has
+ * no key and is its own label.
+ *
+ * @return list<array{id: int, kind: string, name: string, label_key: ?string, sort_order: int}>
  */
 function inventory_categories(PDO $pdo, string $kind, bool $force = false): array
 {
@@ -127,8 +133,9 @@ function inventory_categories(PDO $pdo, string $kind, bool $force = false): arra
     if (!db_table_exists($pdo, 'inventory_categories')) {
         return $cache[$kind] = [];
     }
+    $labelKey = db_column_exists($pdo, 'inventory_categories', 'label_key') ? 'label_key' : 'NULL AS label_key';
     $stmt = $pdo->prepare(
-        'SELECT id, kind, name, sort_order FROM inventory_categories WHERE kind = ? ORDER BY sort_order, name'
+        "SELECT id, kind, name, {$labelKey}, sort_order FROM inventory_categories WHERE kind = ? ORDER BY sort_order, name"
     );
     $stmt->execute([$kind]);
 
@@ -138,6 +145,7 @@ function inventory_categories(PDO $pdo, string $kind, bool $force = false): arra
             'id'         => (int) $row['id'],
             'kind'       => (string) $row['kind'],
             'name'       => (string) $row['name'],
+            'label_key'  => $row['label_key'] === null || $row['label_key'] === '' ? null : (string) $row['label_key'],
             'sort_order' => (int) $row['sort_order'],
         ];
     }
@@ -155,13 +163,18 @@ function inventory_category_names(PDO $pdo, string $kind, bool $force = false): 
     return array_map(static fn (array $row): string => $row['name'], inventory_categories($pdo, $kind, $force));
 }
 
-/** One registry row by id (null when the table or the row is missing). */
+/**
+ * One registry row by id (null when the table or the row is missing).
+ *
+ * @return array{id: int, kind: string, name: string, label_key: ?string, sort_order: int}|null
+ */
 function inventory_category_get(PDO $pdo, int $id): ?array
 {
     if (!db_table_exists($pdo, 'inventory_categories')) {
         return null;
     }
-    $stmt = $pdo->prepare('SELECT id, kind, name, sort_order FROM inventory_categories WHERE id = ?');
+    $labelKey = db_column_exists($pdo, 'inventory_categories', 'label_key') ? 'label_key' : 'NULL AS label_key';
+    $stmt = $pdo->prepare("SELECT id, kind, name, {$labelKey}, sort_order FROM inventory_categories WHERE id = ?");
     $stmt->execute([$id]);
     $row = $stmt->fetch();
     if (!is_array($row)) {
@@ -172,6 +185,7 @@ function inventory_category_get(PDO $pdo, int $id): ?array
         'id'         => (int) $row['id'],
         'kind'       => (string) $row['kind'],
         'name'       => (string) $row['name'],
+        'label_key'  => $row['label_key'] === null || $row['label_key'] === '' ? null : (string) $row['label_key'],
         'sort_order' => (int) $row['sort_order'],
     ];
 }
@@ -195,9 +209,16 @@ function inventory_category_create(PDO $pdo, string $kind, string $name, ?string
     $last->execute([$kind]);
     $sortOrder = (int) $last->fetchColumn() + 10;
 
-    $stmt = $pdo->prepare(
-        'INSERT INTO inventory_categories (kind, name, sort_order, created_at, created_by) VALUES (?, ?, ?, ?, ?)'
-    );
+    // A typed name has no catalogue key: it is its own label in every language.
+    // The column arrives with migration 0028, so an installation that has the
+    // table but not the column still gets the row (untranslated, as before).
+    $stmt = db_column_exists($pdo, 'inventory_categories', 'label_key')
+        ? $pdo->prepare(
+            'INSERT INTO inventory_categories (kind, name, label_key, sort_order, created_at, created_by) VALUES (?, ?, NULL, ?, ?, ?)'
+        )
+        : $pdo->prepare(
+            'INSERT INTO inventory_categories (kind, name, sort_order, created_at, created_by) VALUES (?, ?, ?, ?, ?)'
+        );
     $stmt->execute([$kind, $name, $sortOrder, gmdate('Y-m-d H:i:s'), $actor]);
     $id = (int) $pdo->lastInsertId();
     inventory_categories($pdo, $kind, true);
@@ -211,6 +232,11 @@ function inventory_category_create(PDO $pdo, string $kind, string $name, ?string
  * The registry names the category, so a registry-only rename would make every
  * stored item invalid. Both writes share one transaction: a half-applied rename
  * would leave a name no form accepts.
+ *
+ * A rename also drops the row's `label_key`: the admin replaced the shipped
+ * label with their own text, and the screens must show that text in every
+ * language instead of translating it back. `Re-add default categories` can
+ * restore the shipped row (the key with it) as a separate entry.
  *
  * @param array{id: int, kind: string, name: string} $row
  * @return int items moved to the new name
@@ -235,7 +261,10 @@ function inventory_category_rename(PDO $pdo, array $row, string $name, ?string $
             $update->execute([$name, gmdate('Y-m-d H:i:s'), $actor, $kind, $previous]);
             $moved = $update->rowCount();
         }
-        $pdo->prepare('UPDATE inventory_categories SET name = ? WHERE id = ?')->execute([$name, (int) $row['id']]);
+        $rename = db_column_exists($pdo, 'inventory_categories', 'label_key')
+            ? 'UPDATE inventory_categories SET name = ?, label_key = NULL WHERE id = ?'
+            : 'UPDATE inventory_categories SET name = ? WHERE id = ?';
+        $pdo->prepare($rename)->execute([$name, (int) $row['id']]);
         $pdo->commit();
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {
@@ -286,6 +315,144 @@ function inventory_category_delete(PDO $pdo, array $row, ?string $reassignTo = n
     inventory_categories($pdo, $kind, true);
 
     return $moved;
+}
+
+/**
+ * The category vocabulary the product ships: `kind => name => catalogue key`.
+ *
+ * Migrations `0026`/`0027` seed these rows and `sql/schema.sql` declares them,
+ * so the list has to stay in sync with both. It lives here as well because
+ * "Re-add default categories" needs it at runtime, where a migration function
+ * is not callable.
+ *
+ * `Mobile` is not in the list on purpose: `0026` offered it, `0027` stopped
+ * shipping it, so the restore action must not bring it back after a delete.
+ * Migration `0028` does give an existing `Mobile` row its key, so the row is
+ * still translated.
+ *
+ * @return array<string, array<string, string>>
+ */
+function inventory_category_defaults(): array
+{
+    return [
+        'asset'  => [
+            'Display'    => 'category_asset_display',
+            'Peripheral' => 'category_asset_peripheral',
+            'Printer'    => 'category_asset_printer',
+            'Network'    => 'category_asset_network',
+            'Server'     => 'category_asset_server',
+            'Storage'    => 'category_asset_storage',
+            'Furniture'  => 'category_asset_furniture',
+            'Other'      => 'category_asset_other',
+        ],
+        'system' => [
+            'Operating system'  => 'category_system_operating_system',
+            'Application'       => 'category_system_application',
+            'Software'          => 'category_system_software',
+            'Service'           => 'category_system_service',
+            'Subscription'      => 'category_system_subscription',
+            'Platform'          => 'category_system_platform',
+            'Identity provider' => 'category_system_identity_provider',
+            'Database'          => 'category_system_database',
+            'Security'          => 'category_system_security',
+            'Development tool'  => 'category_system_development_tool',
+            'Other'             => 'category_system_other',
+        ],
+    ];
+}
+
+/**
+ * Re-add the shipped defaults that are missing and re-label the untouched ones.
+ *
+ * The action is additive by construction, which is why it is safe to offer next
+ * to a vocabulary that items point at:
+ *
+ *  - a shipped name the registry still knows gets its catalogue key back (an
+ *    installation that ran `0026`/`0027` before `0028`, or a row written while
+ *    the column was missing) — the name itself is not touched;
+ *  - a name that was deleted is inserted again at its canonical `sort_order`;
+ *  - a name an admin renamed is *not* renamed back: it kept its custom text and
+ *    lost its key, so the shipped name comes back as an extra row (the same
+ *    additive behaviour `0027` documents). Nothing is deleted and
+ *    `inventory_items` is never written, so items keep pointing at a valid name
+ *    either way.
+ *
+ * Idempotent: a second call adds nothing and re-labels nothing.
+ *
+ * @return array{added: list<string>, relabelled: list<string>, reordered: int}
+ *         `kind/name` entries, so `Other` of the two tabs stays distinguishable
+ */
+function inventory_categories_restore_defaults(PDO $pdo, ?string $actor = null): array
+{
+    $added = [];
+    $relabelled = [];
+    $reordered = 0;
+    if (!db_table_exists($pdo, 'inventory_categories')) {
+        return ['added' => $added, 'relabelled' => $relabelled, 'reordered' => $reordered];
+    }
+
+    $hasKey = db_column_exists($pdo, 'inventory_categories', 'label_key');
+    $now = gmdate('Y-m-d H:i:s');
+
+    $pdo->beginTransaction();
+    try {
+        $insert = $hasKey
+            ? $pdo->prepare(
+                'INSERT IGNORE INTO inventory_categories (kind, name, label_key, sort_order, created_at, created_by)
+                 VALUES (?, ?, ?, ?, ?, ?)'
+            )
+            : $pdo->prepare(
+                'INSERT IGNORE INTO inventory_categories (kind, name, sort_order, created_at, created_by)
+                 VALUES (?, ?, ?, ?, ?)'
+            );
+        // Only a row still carrying its shipped name can take its key back: a
+        // renamed row has a key of NULL and a different name, so it never matches.
+        $label = $hasKey
+            ? $pdo->prepare(
+                'UPDATE inventory_categories SET label_key = ? WHERE kind = ? AND name = ? AND label_key IS NULL'
+            )
+            : null;
+        $reorder = $pdo->prepare(
+            'UPDATE inventory_categories SET sort_order = ? WHERE kind = ? AND name = ? AND sort_order <> ?'
+        );
+
+        foreach (inventory_category_defaults() as $kind => $names) {
+            $position = 0;
+            foreach ($names as $name => $key) {
+                $sortOrder = (++$position) * 10;
+                $insert->execute(
+                    $hasKey
+                        ? [$kind, $name, $key, $sortOrder, $now, $actor]
+                        : [$kind, $name, $sortOrder, $now, $actor]
+                );
+                if ($insert->rowCount() > 0) {
+                    // Fresh row: it already carries its key and its order.
+                    $added[] = $kind . '/' . $name;
+                    continue;
+                }
+                if ($label !== null) {
+                    $label->execute([$key, $kind, $name]);
+                    if ($label->rowCount() > 0) {
+                        $relabelled[] = $kind . '/' . $name;
+                    }
+                }
+                $reorder->execute([$sortOrder, $kind, $name, $sortOrder]);
+                $reordered += $reorder->rowCount();
+            }
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+
+    foreach (array_keys(inventory_category_defaults()) as $kind) {
+        inventory_categories($pdo, $kind, true);
+    }
+
+    return ['added' => $added, 'relabelled' => $relabelled, 'reordered' => $reordered];
 }
 
 /**

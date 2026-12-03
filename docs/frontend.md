@@ -99,7 +99,7 @@ the server-side guard.
 | `GET /panel-api/v1/session` | identity, CSRF token, locale/theme/page size, capabilities, grid state |
 | `PATCH /panel-api/v1/session/preferences` | theme, locale, page size, grid layout |
 | `POST /panel-api/v1/session/logout` | ends the session, returns the URL to navigate to |
-| `GET /panel-api/v1/meta` | columns (incl. `api_key`, sortable/editable, `in_grid` from the admin layout), `gridLayout` (locked + order), statuses, sources, custom fields, page sizes, `inventoryCategories` (`{kind, name}` for the Assets/Systems dropdowns) |
+| `GET /panel-api/v1/meta` | columns (incl. `api_key`, sortable/editable, `in_grid` from the admin layout), `gridLayout` (locked + order), statuses, sources, custom fields, page sizes, `inventoryCategories` (`{kind, name, label_key}` for the Assets/Systems dropdowns) |
 | `GET /panel-api/v1/i18n` | merged catalogue for the effective (or `?locale=`) locale |
 | `GET /panel-api/v1/views` | the signed-in user's saved grid presets (filters + sort + column layout) |
 | `POST /panel-api/v1/views` | save a view; the same name overwrites it (`201`, same id) |
@@ -134,8 +134,9 @@ the server-side guard.
 | `DELETE /panel-api/v1/settings/users/{email}` | revoke the row; `409 self_delete` / `409 last_superadmin` |
 | `GET/POST /panel-api/v1/settings/companies` | tenant registry + usage / create `{name}` (`422 duplicate`/`invalid_name`) |
 | `DELETE /panel-api/v1/settings/companies/{name}` | delete an unused tenant; `409 in_use` while users/devices/keys reference it |
-| `GET/POST /panel-api/v1/settings/categories` | category registry per kind (`usage` per name) / create `{kind, name}` (`422 duplicate`/`too_long`) |
-| `PATCH/DELETE /panel-api/v1/settings/categories/{id}` | rename (the items follow, `meta.items`) / delete with `?reassign_to=Other` (`409 in_use`, `409 last_category`, `422 invalid_target`) |
+| `GET/POST /panel-api/v1/settings/categories` | category registry per kind (`usage` and `label_key` per name) / create `{kind, name}` (`422 duplicate`/`too_long`) |
+| `POST /panel-api/v1/settings/categories/defaults` | re-add the shipped defaults (additive, idempotent); `meta.added`/`relabelled`/`reordered`, `409 unmigrated` |
+| `PATCH/DELETE /panel-api/v1/settings/categories/{id}` | rename (the items follow, `meta.items`; the row loses its `label_key`) / delete with `?reassign_to=Other` (`409 in_use`, `409 last_category`, `422 invalid_target`) |
 | `GET /panel-api/v1/settings/maintenance` | migration status, PHP/DB/encryption diagnostics, cron hints |
 | `POST /panel-api/v1/settings/maintenance/migrate` | runs the migration runner; `{"dry_run": true}` is the default |
 | `GET /panel-api/v1/logs` | audit rows (admin+), filters `q`/`action`/`entity`/`actor`/`company`/`from`/`to`/`page`/`per_page`; `meta` carries the filter options, retention and last purge |
@@ -237,10 +238,15 @@ The six behaviours worth knowing when you touch this screen:
   after a confirm and opens the *reassign* panel for a used one — that panel is
   what turns the server's `409 in_use` into a choice of receiver instead of an
   error banner. The last row of a kind has its delete disabled, mirroring
-  `409 last_category`. The tab lives on `settings.categories`, so it is another
-  superadmin-only tab. Every mutation writes the refreshed list into the cache
-  *and* invalidates `/meta`, because the Assets/Systems dropdowns and the grid's
-  category filter read the vocabulary from there.
+  `409 last_category`. A row is printed through its `label_key`
+  (`categoryLabel()`, falling back to the stored name) with that name kept as
+  muted text, so an admin sees the value the API and the exports carry. Above the
+  lists, *Re-add default categories* asks for a confirm and calls the additive
+  endpoint, then reports what it did (`meta.added`/`relabelled`). The tab lives on
+  `settings.categories`, so it is another superadmin-only tab. Every mutation
+  writes the refreshed list into the cache *and* invalidates `/meta`, because the
+  Assets/Systems dropdowns and the grid's category filter read the vocabulary from
+  there.
 
 ### Bulk actions
 

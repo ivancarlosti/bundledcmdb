@@ -273,6 +273,10 @@ function migrations(): array
             'description' => 'Seed the shipped Assets/Systems category vocabulary (printers, servers, operating systems, …)',
             'run' => 'migration_0027_inventory_category_defaults',
         ],
+        '2026_12_02_0028_inventory_category_label_keys' => [
+            'description' => 'Add inventory_categories.label_key and backfill the catalogue key of the shipped defaults',
+            'run' => 'migration_0028_inventory_category_label_keys',
+        ],
     ];
 }
 
@@ -1517,5 +1521,77 @@ function migration_0027_inventory_category_defaults(PDO $pdo): void
         }
     }
     migrate_note("seeded {$seeded} default categor(ies), reordered {$moved} row(s)");
+}
+
+/**
+ * Migration 0028 — the catalogue key of a shipped category.
+ *
+ * The rows 0026/0027 seeded are English text, and `inventory_items.category`
+ * stores that same text (no id), so translating the vocabulary by rewriting the
+ * rows would rewrite every item. `label_key` is the indirection instead: the
+ * screens resolve `t(label_key)` and fall back to `name`, while the name stays
+ * the canonical value in the database, the API, the exports and the URLs.
+ *
+ * The backfill matches the shipped English names on purpose:
+ *
+ *  - a row an admin renamed before this migration keeps its custom text and
+ *    stays without a key (`NULL` = "the admin's label wins"); pressing
+ *    "Re-add default categories" later adds the shipped name back, it never
+ *    rewrites the renamed row;
+ *  - `Mobile`, which 0026 offered and 0027 no longer ships, is included: the row
+ *    still exists on installations that ran 0026, so it can be translated too;
+ *  - no item row is touched.
+ *
+ * `sql/schema.sql` declares the same column and seeds the same keys, because a
+ * fresh import records this version as applied and never runs the function.
+ */
+function migration_0028_inventory_category_label_keys(PDO $pdo): void
+{
+    if (!db_table_exists($pdo, 'inventory_categories')) {
+        migrate_note('skipped category label keys: inventory_categories missing');
+        return;
+    }
+
+    migrate_add_column($pdo, 'inventory_categories', 'label_key', 'VARCHAR(64) NULL AFTER `name`');
+
+    $keys = [
+        'asset'  => [
+            'Display'    => 'category_asset_display',
+            'Peripheral' => 'category_asset_peripheral',
+            'Printer'    => 'category_asset_printer',
+            'Network'    => 'category_asset_network',
+            'Server'     => 'category_asset_server',
+            'Storage'    => 'category_asset_storage',
+            'Furniture'  => 'category_asset_furniture',
+            'Mobile'     => 'category_asset_mobile',
+            'Other'      => 'category_asset_other',
+        ],
+        'system' => [
+            'Operating system'  => 'category_system_operating_system',
+            'Application'       => 'category_system_application',
+            'Software'          => 'category_system_software',
+            'Service'           => 'category_system_service',
+            'Subscription'      => 'category_system_subscription',
+            'Platform'          => 'category_system_platform',
+            'Identity provider' => 'category_system_identity_provider',
+            'Database'          => 'category_system_database',
+            'Security'          => 'category_system_security',
+            'Development tool'  => 'category_system_development_tool',
+            'Other'             => 'category_system_other',
+        ],
+    ];
+
+    $update = $pdo->prepare(
+        'UPDATE inventory_categories SET label_key = ? WHERE kind = ? AND name = ? AND label_key IS NULL'
+    );
+    $labelled = 0;
+    foreach ($keys as $kind => $names) {
+        foreach ($names as $name => $key) {
+            $update->execute([$key, $kind, $name]);
+            $labelled += $update->rowCount();
+        }
+    }
+
+    migrate_note("labelled {$labelled} default categor(ies) with a catalogue key");
 }
 

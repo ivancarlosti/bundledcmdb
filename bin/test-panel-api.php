@@ -106,6 +106,7 @@ foreach ([
     ['DELETE', '/settings/companies/Test%20Co',     'panel_settings_companies_delete'],
     ['GET',   '/settings/categories',               'panel_settings_categories_index'],
     ['POST',  '/settings/categories',               'panel_settings_categories_store'],
+    ['POST',  '/settings/categories/defaults',      'panel_settings_categories_defaults_store'],
     ['PATCH', '/settings/categories/12',            'panel_settings_categories_update'],
     ['DELETE', '/settings/categories/12',           'panel_settings_categories_delete'],
     ['GET',   '/settings/maintenance',              'panel_settings_maintenance_show'],
@@ -3010,6 +3011,13 @@ try {
             'forbidden',
             403
         );
+        body([]);
+        check_error(
+            "categories: {$deniedRole} cannot re-add defaults → 403",
+            fn () => panel_settings_categories_defaults_store(),
+            'forbidden',
+            403
+        );
     }
     as_role('superadmin', '');
     // One item carries the new category: the delete guards need a real count.
@@ -3067,7 +3075,7 @@ try {
     check(!in_array($categoryName, inventory_category_names($pdo, 'asset'), true), 'categories: the old name is gone');
     check(
         in_array(
-            ['kind' => 'asset', 'name' => $renamedCategory],
+            ['kind' => 'asset', 'name' => $renamedCategory, 'label_key' => null],
             panel_meta_show()['data']['inventoryCategories'] ?? [],
             true
         ),
@@ -3132,6 +3140,126 @@ try {
         clear_body();
         $_GET = [];
     }
+
+    // --- settings: category label keys + "Re-add default categories" --------
+    // A shipped default carries the catalogue key the SPA translates; a name an
+    // admin typed carries none, because that text is its own label in every
+    // language. The stored `name` never changes, so items, exports and the API
+    // stay language-independent.
+    $printerKey = null;
+    foreach (inventory_categories($pdo, 'asset', true) as $seededRow) {
+        if ($seededRow['name'] === 'Printer') {
+            $printerKey = $seededRow['label_key'];
+        }
+    }
+    check(
+        $printerKey === 'category_asset_printer',
+        'categories: a shipped default carries its catalogue key',
+        (string) $printerKey
+    );
+    check(
+        in_array(
+            ['kind' => 'asset', 'name' => 'Printer', 'label_key' => 'category_asset_printer'],
+            panel_meta_show()['data']['inventoryCategories'] ?? [],
+            true
+        ),
+        'categories: /meta publishes the catalogue key'
+    );
+
+    $typedName = 'QA Typed ' . strtoupper(bin2hex(random_bytes(3)));
+    body(['kind' => 'asset', 'name' => $typedName]);
+    $typedCategoryId = (int) (panel_settings_categories_store()['meta']['id'] ?? 0);
+    $testCategories[] = $typedCategoryId;
+    check($typedCategoryId > 0, 'categories: the typed category exists for the label tests');
+    check(
+        inventory_category_get($pdo, $typedCategoryId)['label_key'] === null,
+        'categories: a typed name has no catalogue key',
+        json_encode(inventory_category_get($pdo, $typedCategoryId))
+    );
+
+    // Deleting an unused default is the case the button exists for: the next call
+    // inserts it again with its key, and a second call changes nothing.
+    $removedDefault = null;
+    foreach (inventory_categories($pdo, 'asset', true) as $candidate) {
+        if ($candidate['name'] !== $typedName && inventory_category_usage($pdo, 'asset', $candidate['name']) === 0) {
+            $removedDefault = $candidate;
+            break;
+        }
+    }
+    if ($removedDefault !== null) {
+        $otherAsset = '';
+        foreach (inventory_categories($pdo, 'asset', true) as $candidate) {
+            if ($candidate['id'] !== $removedDefault['id']) {
+                $otherAsset = $candidate['name'];
+                break;
+            }
+        }
+        inventory_category_delete($pdo, $removedDefault, $otherAsset === '' ? null : $otherAsset, 'tester@example.com');
+        check(
+            !in_array($removedDefault['name'], inventory_category_names($pdo, 'asset'), true),
+            'categories: the default is deleted for the restore test'
+        );
+
+        body([]);
+        $restoredDefaults = panel_settings_categories_defaults_store();
+        check(
+            ($restoredDefaults['meta']['added'] ?? 0) >= 1,
+            'categories: re-add puts the deleted default back',
+            json_encode($restoredDefaults['meta'] ?? [])
+        );
+        $readded = null;
+        foreach (inventory_categories($pdo, 'asset', true) as $candidate) {
+            if ($candidate['name'] === $removedDefault['name']) {
+                $readded = $candidate;
+            }
+        }
+        check(($readded['label_key'] ?? null) !== null, 'categories: the re-added default carries its key');
+
+        body([]);
+        $againDefaults = panel_settings_categories_defaults_store();
+        check(
+            (int) ($againDefaults['meta']['added'] ?? -1) === 0
+                && (int) ($againDefaults['meta']['relabelled'] ?? -1) === 0,
+            'categories: re-adding twice changes nothing',
+            json_encode($againDefaults['meta'] ?? [])
+        );
+    }
+
+    // A row that lost its key (written while 0028 was pending, restored from a
+    // dump) gets it back; the row itself is untouched.
+    $seededSystem = inventory_categories($pdo, 'system', true)[0] ?? null;
+    if ($seededSystem !== null && $seededSystem['label_key'] !== null) {
+        $pdo->prepare('UPDATE inventory_categories SET label_key = NULL WHERE id = ?')->execute([(int) $seededSystem['id']]);
+        inventory_categories($pdo, 'system', true);
+        body([]);
+        $relabelledDefaults = panel_settings_categories_defaults_store();
+        check(
+            ($relabelledDefaults['meta']['relabelled'] ?? 0) >= 1,
+            'categories: re-add re-labels an untouched default',
+            json_encode($relabelledDefaults['meta'] ?? [])
+        );
+        check(
+            (inventory_category_get($pdo, (int) $seededSystem['id'])['label_key'] ?? null) === $seededSystem['label_key'],
+            'categories: the catalogue key is back'
+        );
+    }
+
+    // A rename replaces the shipped label with the admin's text, so the key goes —
+    // and a later re-add must not translate the renamed row back.
+    $pdo->prepare('UPDATE inventory_categories SET label_key = ? WHERE id = ?')
+        ->execute(['category_asset_printer', $typedCategoryId]);
+    body(['name' => $typedName . ' Renamed']);
+    panel_settings_categories_update(['id' => (string) $typedCategoryId]);
+    check(
+        inventory_category_get($pdo, $typedCategoryId)['label_key'] === null,
+        'categories: a rename clears the catalogue key'
+    );
+    body([]);
+    panel_settings_categories_defaults_store();
+    check(
+        inventory_category_get($pdo, $typedCategoryId)['label_key'] === null,
+        'categories: re-add leaves a renamed row unlabelled'
+    );
 
     as_role('superadmin', '');
 } catch (Throwable $e) {

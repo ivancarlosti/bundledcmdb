@@ -190,9 +190,11 @@ export type MetaPayload = {
    * Category vocabulary of the Assets/Systems forms, one entry per (kind, name).
    *
    * The name is what is stored on the item (no id), so a rename rewrites the
-   * rows and this list must be refetched rather than patched.
+   * rows and this list must be refetched rather than patched. `label_key` is the
+   * catalogue key of a shipped default: render `t(label_key, { defaultValue: name })`
+   * through `categoryLabelMap()` so the stored value never follows the language.
    */
-  inventoryCategories: { kind: 'asset' | 'system'; name: string }[];
+  inventoryCategories: { kind: 'asset' | 'system'; name: string; label_key: string | null }[];
   locales: { code: string; native: string; label: string; dir: 'ltr' | 'rtl' }[];
   themes: string[];
   pageSizes: number[];

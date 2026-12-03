@@ -51,6 +51,7 @@ const I18N_MIN_COVERAGE = [
  * Key families the code builds at runtime, so there is no literal to find:
  *
  *   col_*         lib/panel/meta.php            `'col_' . $cleaned`
+ *   category_*    lib/inventory.php             `label_key` shipped with a category
  *   setting_*     lib/panel/settings.php        `'setting_' . str_replace('.', '_', $key)`
  *   set_theme_*   SettingsGroupPanel.tsx        `set_theme_${option.value}`
  *   set_source_*  SettingsGroupPanel.tsx        `set_source_${entry.source}`
@@ -67,6 +68,9 @@ const I18N_DYNAMIC_FAMILIES = [
     'ui_ev_',
     'ui_form_tab_',
     'perm_',
+    // The shipped inventory categories carry a catalogue key in the database and
+    // the SPA resolves it through `t()` at render time.
+    'category_',
 ];
 
 /**

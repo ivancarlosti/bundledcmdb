@@ -391,6 +391,10 @@ CREATE TABLE IF NOT EXISTS inventory_categories (
     id INT NOT NULL AUTO_INCREMENT,
     kind VARCHAR(16) NOT NULL,
     name VARCHAR(64) NOT NULL,
+    -- Catalogue key of a shipped default (`category_asset_printer`), NULL for a
+    -- name an admin typed. The stored `name` never changes with the language:
+    -- items carry it, so only the label resolves through the key.
+    label_key VARCHAR(64) NULL,
     sort_order INT NOT NULL DEFAULT 0,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     created_by VARCHAR(191) NULL,
@@ -399,29 +403,31 @@ CREATE TABLE IF NOT EXISTS inventory_categories (
     KEY idx_inventory_categories_kind (kind, sort_order)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- The same defaults migration 0027 seeds: a fresh import marks the migration as
--- applied, so the rows have to exist here or the required category field would
--- have nothing to offer. `Other` is the fallback on both kinds and stays last.
-INSERT IGNORE INTO inventory_categories (kind, name, sort_order) VALUES
-    ('asset', 'Display', 10),
-    ('asset', 'Peripheral', 20),
-    ('asset', 'Printer', 30),
-    ('asset', 'Network', 40),
-    ('asset', 'Server', 50),
-    ('asset', 'Storage', 60),
-    ('asset', 'Furniture', 70),
-    ('asset', 'Other', 80),
-    ('system', 'Operating system', 10),
-    ('system', 'Application', 20),
-    ('system', 'Software', 30),
-    ('system', 'Service', 40),
-    ('system', 'Subscription', 50),
-    ('system', 'Platform', 60),
-    ('system', 'Identity provider', 70),
-    ('system', 'Database', 80),
-    ('system', 'Security', 90),
-    ('system', 'Development tool', 100),
-    ('system', 'Other', 110);
+-- The same defaults migrations 0027/0028 seed: a fresh import marks them as
+-- applied, so the rows and their catalogue keys have to exist here or the
+-- required category field would offer English-only names. `Other` is the
+-- fallback on both kinds and stays last. `label_key` is what the screens
+-- translate; the stored `name` stays the canonical value on the item.
+INSERT IGNORE INTO inventory_categories (kind, name, label_key, sort_order) VALUES
+    ('asset', 'Display', 'category_asset_display', 10),
+    ('asset', 'Peripheral', 'category_asset_peripheral', 20),
+    ('asset', 'Printer', 'category_asset_printer', 30),
+    ('asset', 'Network', 'category_asset_network', 40),
+    ('asset', 'Server', 'category_asset_server', 50),
+    ('asset', 'Storage', 'category_asset_storage', 60),
+    ('asset', 'Furniture', 'category_asset_furniture', 70),
+    ('asset', 'Other', 'category_asset_other', 80),
+    ('system', 'Operating system', 'category_system_operating_system', 10),
+    ('system', 'Application', 'category_system_application', 20),
+    ('system', 'Software', 'category_system_software', 30),
+    ('system', 'Service', 'category_system_service', 40),
+    ('system', 'Subscription', 'category_system_subscription', 50),
+    ('system', 'Platform', 'category_system_platform', 60),
+    ('system', 'Identity provider', 'category_system_identity_provider', 70),
+    ('system', 'Database', 'category_system_database', 80),
+    ('system', 'Security', 'category_system_security', 90),
+    ('system', 'Development tool', 'category_system_development_tool', 100),
+    ('system', 'Other', 'category_system_other', 110);
 
 INSERT IGNORE INTO schema_migrations (version) VALUES
     ('2026_11_02_0001_settings'),
@@ -450,5 +456,6 @@ INSERT IGNORE INTO schema_migrations (version) VALUES
     ('2026_11_26_0024_collector_tokens'),
     ('2026_11_26_0025_inventory_items'),
     ('2026_11_26_0026_inventory_categories'),
-    ('2026_11_27_0027_inventory_category_defaults');
+    ('2026_11_27_0027_inventory_category_defaults'),
+    ('2026_12_02_0028_inventory_category_label_keys');
 

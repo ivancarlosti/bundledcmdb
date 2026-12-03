@@ -433,6 +433,12 @@ export type CategoryRow = {
   id: number;
   kind: CategoryKind;
   name: string;
+  /**
+   * Catalogue key of a shipped default (`category_asset_printer`); `null` for a
+   * name an admin typed or renamed. The name is what the item stores, so the key
+   * only decides what is displayed.
+   */
+  label_key: string | null;
   /** Items of this kind carrying the name; a non-zero value forces a reassign. */
   usage: number;
 };
@@ -461,6 +467,34 @@ export function renameCategory(id: number, name: string): Promise<CategoriesPayl
 export function deleteCategory(id: number, reassignTo: string | null = null): Promise<CategoriesPayload> {
   const query = reassignTo === null ? '' : `?reassign_to=${encodeURIComponent(reassignTo)}`;
   return apiRequest<CategoriesPayload>(`/settings/categories/${id}${query}`, { method: 'DELETE' });
+}
+
+/** What the restore action did; all three are counts. */
+export type CategoryDefaultsRun = {
+  added: number;
+  /** Rows still carrying their shipped name that got their catalogue key back. */
+  relabelled: number;
+  reordered: number;
+};
+
+/**
+ * `POST /settings/categories/defaults` — "Re-add default categories".
+ *
+ * Additive: it re-adds missing shipped rows and restores their translation, and
+ * never deletes, renames or moves an item, so repeating it is harmless.
+ */
+export async function restoreDefaultCategories(): Promise<{
+  payload: CategoriesPayload;
+  run: CategoryDefaultsRun;
+}> {
+  const result = await apiRequestEnvelope<CategoriesPayload>('/settings/categories/defaults', { method: 'POST' });
+  const meta = result.meta;
+  const count = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
+
+  return {
+    payload: result.data,
+    run: { added: count(meta.added), relabelled: count(meta.relabelled), reordered: count(meta.reordered) },
+  };
 }
 
 // --- Grid columns (installation-wide layout) --------------------------------

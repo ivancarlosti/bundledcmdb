@@ -224,11 +224,13 @@ test.describe('settings', () => {
     await mockPanel(page, { session: SUPERADMIN });
     await mockSettings(page);
 
-    // A single System row proves the delete guard without needing an item.
+    // A single System row proves the delete guard without needing an item. A
+    // shipped default carries its catalogue key; a typed name does not.
     const categories = [
-      { id: 1, kind: 'asset', name: 'Laptop', usage: 2 },
-      { id: 2, kind: 'asset', name: 'Monitor', usage: 0 },
-      { id: 3, kind: 'system', name: 'Licence', usage: 0 },
+      { id: 1, kind: 'asset', name: 'Laptop', usage: 2, label_key: null },
+      { id: 2, kind: 'asset', name: 'Monitor', usage: 0, label_key: null },
+      { id: 4, kind: 'asset', name: 'Printer', usage: 0, label_key: 'category_asset_printer' },
+      { id: 3, kind: 'system', name: 'Licence', usage: 0, label_key: null },
     ];
     await page.route('**/panel-api/v1/settings/categories**', (route) => {
       if (route.request().method() === 'PATCH') {
@@ -246,6 +248,14 @@ test.describe('settings', () => {
     const laptop = page.getByRole('row', { name: /^Laptop/ });
     await expect(laptop.getByText('2 item(s)')).toBeVisible();
     await expect(laptop.getByRole('button', { name: 'Delete' })).toBeEnabled();
+    // A name an admin typed has no catalogue key, so nothing is translated and no
+    // stored-name hint is printed next to it.
+    await expect(laptop.getByText(/^Stored as:/)).toHaveCount(0);
+
+    // A shipped default is printed through its key, with the value the API and the
+    // exports carry kept visible: the two must never drift without a hint.
+    const printer = page.getByRole('row', { name: /^Printer/ });
+    await expect(printer.getByText('Stored as: Printer')).toBeVisible();
 
     // The only System category cannot be deleted, and the title says why.
     const licence = page.getByRole('row', { name: /^Licence/ });
@@ -277,9 +287,9 @@ test.describe('settings', () => {
     await mockSettings(page);
 
     const categories = [
-      { id: 1, kind: 'asset', name: 'Laptop', usage: 2 },
-      { id: 2, kind: 'asset', name: 'Monitor', usage: 0 },
-      { id: 3, kind: 'system', name: 'Licence', usage: 1 },
+      { id: 1, kind: 'asset', name: 'Laptop', usage: 2, label_key: null },
+      { id: 2, kind: 'asset', name: 'Monitor', usage: 0, label_key: null },
+      { id: 3, kind: 'system', name: 'Licence', usage: 1, label_key: null },
     ];
     await page.route('**/panel-api/v1/settings/categories**', (route) => {
       if (route.request().method() === 'DELETE') {
@@ -310,6 +320,58 @@ test.describe('settings', () => {
     await expect.poll(() => deletes.length).toBe(1);
     expect(deletes[0]).toContain('/settings/categories/1?reassign_to=Monitor');
     await expect(panel).toHaveCount(0);
+  });
+
+  /**
+   * "Re-add default categories" is the way back from a deleted default: the
+   * server is additive (it only inserts what is missing and restores the key of
+   * an untouched row), so the confirm is the whole guard and the toast has to
+   * report what actually changed instead of a bare "saved".
+   */
+  test('re-adds the shipped categories after a confirm', async ({ page }) => {
+    const posts: { url: string; body: string | null }[] = [];
+    await mockPanel(page, { session: SUPERADMIN });
+    await mockSettings(page);
+
+    const categories = [
+      { id: 1, kind: 'asset', name: 'Laptop', usage: 2, label_key: null },
+      { id: 3, kind: 'system', name: 'Licence', usage: 0, label_key: null },
+    ];
+    await page.route('**/panel-api/v1/settings/categories**', (route) => {
+      if (route.request().url().endsWith('/categories/defaults')) {
+        posts.push({ url: route.request().url(), body: route.request().postData() });
+        return route.fulfill({
+          json: {
+            ok: true,
+            data: {
+              categories: [
+                ...categories,
+                { id: 4, kind: 'asset', name: 'Printer', usage: 0, label_key: 'category_asset_printer' },
+              ],
+              kinds: ['asset', 'system'],
+            },
+            meta: { added: 1, relabelled: 0, reordered: 1 },
+          },
+        });
+      }
+      return route.fulfill({ json: { ok: true, data: { categories, kinds: ['asset', 'system'] } } });
+    });
+
+    page.on('dialog', (dialog) => void dialog.accept());
+    await page.goto('/app/settings?tab=categories');
+
+    await page.getByRole('button', { name: 'Re-add default categories' }).click();
+
+    // One call, no body: the endpoint carries no options, everything it does is
+    // derived from the shipped defaults.
+    await expect.poll(() => posts.length).toBe(1);
+    expect(posts[0]?.url).toMatch(/\/settings\/categories\/defaults$/);
+    expect(posts[0]?.body ?? '').toBe('');
+
+    // The toast names the counts, and the refreshed list carries the inserted
+    // row with its catalogue key (so it is translated, not raw English).
+    await expect(page.getByText('Default categories restored: 1 added, 0 re-labelled.')).toBeVisible();
+    await expect(page.getByRole('row', { name: /^Printer/ }).getByText('Stored as: Printer')).toBeVisible();
   });
 
   test('opens the user roster for a superadmin and disables the own row', async ({ page }) => {

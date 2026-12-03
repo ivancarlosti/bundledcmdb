@@ -31,6 +31,7 @@ import {
   type InventoryWriteBody,
 } from './api';
 import { UserMultiSelect } from './UserMultiSelect';
+import { categoryLabelMap } from './categoryLabel';
 import { useInventoryItem, useInventoryMeta, useInventoryMutations } from './useInventory';
 
 type FormState = {
@@ -115,6 +116,7 @@ function ChoiceField({
   label,
   value,
   options,
+  labels,
   placeholder,
   error,
   onChange,
@@ -123,6 +125,12 @@ function ChoiceField({
   label: string;
   value: string;
   options: string[];
+  /**
+   * Display text per option. The submitted value is always the option itself: the
+   * category name is what the item stores, so a translated label must never
+   * become the value (URLs, filters, exports and the API all carry the name).
+   */
+  labels?: ReadonlyMap<string, string>;
   placeholder: string;
   error?: string;
   onChange: (value: string) => void;
@@ -137,7 +145,7 @@ function ChoiceField({
           <option value="">{placeholder}</option>
           {options.map((option) => (
             <option key={option} value={option}>
-              {option}
+              {labels?.get(option) ?? option}
             </option>
           ))}
         </Select>
@@ -182,10 +190,12 @@ export function InventoryFormPage({ kind }: { kind: InventoryKind }) {
   /**
    * Category vocabulary of this kind. The list is per kind on the server side
    * (`inventory_categories.kind`), so a system never offers an asset category.
+   * The names are the values; `categoryLabels` only changes what is displayed.
    */
   const categoryOptions = (metaQuery.data?.inventoryCategories ?? [])
     .filter((entry) => entry.kind === kind)
     .map((entry) => entry.name);
+  const categoryLabels = categoryLabelMap(metaQuery.data?.inventoryCategories ?? [], kind, t);
 
   // Seed the form once the row arrives, and a new item on the first configured
   // status instead of leaving the select empty.
@@ -359,6 +369,7 @@ export function InventoryFormPage({ kind }: { kind: InventoryKind }) {
           label={t('col_item_category')}
           value={form.category}
           options={categoryOptions}
+          labels={categoryLabels}
           placeholder={t('ui_select_category')}
           error={errors.category}
           onChange={(value) => patch({ category: value })}

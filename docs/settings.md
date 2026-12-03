@@ -312,13 +312,18 @@ the model and the rules). `inventory_categories` stores the *name* and the tab
 groups the rows per kind, so the same word cannot mean two things in one tab.
 Migrations `2026_11_26_0026` and `2026_11_27_0027` ship the defaults (8 asset
 names, 11 system names, `Other` last on both); the list is editable, so this screen
-is the source of truth after the first rename.
+is the source of truth after the first rename. `2026_12_02_0028` adds the
+`label_key` column: the shipped rows carry the catalogue key the screens
+translate, while a typed name (or a renamed row) has none and shows its own text
+in every language (see
+[inventory.md](inventory.md#labels-label_key-vs-the-stored-name)).
 
 | Operation | Request | Answer |
 |---|---|---|
 | create | `POST /settings/categories` `{ "kind": "asset", "name": "Printer" }` | `201` + the refreshed list, `meta.id` |
-| rename | `PATCH /settings/categories/{id}` `{ "name": "Printers" }` | the items follow in the same transaction, `meta.items` |
+| rename | `PATCH /settings/categories/{id}` `{ "name": "Printers" }` | the items follow in the same transaction, `meta.items`; the row loses its `label_key` |
 | delete | `DELETE /settings/categories/{id}?reassign_to=Other` | `meta.deleted` + `meta.reassigned` |
+| re-add defaults | `POST /settings/categories/defaults` (no body) | `meta.added` / `meta.relabelled` / `meta.reordered` |
 
 Validation is keyed like a device write: `422 errors.kind = "invalid_option"`
 (only `asset`/`system`), `errors.name = "required" | "too_long" | "duplicate"`
@@ -341,6 +346,15 @@ Both the create and the delete audit an `asset_events` row with
 items went. `settings.categories` is `superadmin_only`; without migration
 `0026_inventory_categories` the table is missing, the list is empty and any
 category is accepted (an unmigrated installation keeps working).
+
+**Re-add default categories** is the one maintenance action: the button in the
+tab asks for a confirm and calls `POST /settings/categories/defaults`, which
+re-inserts the shipped names that are missing, re-labels the untouched rows that
+lost their `label_key` and restores the canonical `sort_order`. It never deletes,
+renames or moves a row and never rewrites an item, so the call is safe to repeat —
+a second run answers `meta.added = 0`, `meta.relabelled = 0`,
+`meta.reordered = 0`. An unmigrated database answers `409 unmigrated` instead of
+half-applying the seed.
 
 ### Users (tenant-scoped)
 `users.manage` opens the roster for admins and superadmins. The e-mail is the
@@ -411,8 +425,9 @@ hides the tabs it cannot open — see [frontend.md](frontend.md) for the gating)
 | `GET /settings/companies` | `settings.companies` | Registry rows + `users`/`assets`/`api_keys` usage |
 | `POST /settings/companies` | `settings.companies` | `{ "name": "Acme" }`; `422 duplicate` / `invalid_name` |
 | `DELETE /settings/companies/{name}` | `settings.companies` | `409 in_use` while users, devices or keys reference it |
-| `GET /settings/categories` | `settings.categories` | `categories` (`id`, `kind`, `name`, `usage`) grouped per kind + `kinds` |
+| `GET /settings/categories` | `settings.categories` | `categories` (`id`, `kind`, `name`, `label_key`, `usage`) grouped per kind + `kinds` |
 | `POST /settings/categories` | `settings.categories` | `{ "kind": "asset", "name": "Printer" }`; `422` on `kind`/`name` |
+| `POST /settings/categories/defaults` | `settings.categories` | additive re-seed of the shipped names + keys; `meta.added`/`relabelled`/`reordered`, `409 unmigrated` |
 | `PATCH /settings/categories/{id}` | `settings.categories` | `{ "name": "Printers" }`; the items follow, `meta.items` says how many |
 | `DELETE /settings/categories/{id}` | `settings.categories` | `?reassign_to=Other` (or a body); `409 in_use` / `409 last_category`, `422 invalid_target` |
 | `GET /settings/maintenance` | `settings.maintenance` | Migrations + diagnostics (no credentials) |

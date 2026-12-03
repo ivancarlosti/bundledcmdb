@@ -198,6 +198,16 @@ export const MESSAGES: Record<string, string> = {
   set_category_reassign_intro: 'The category is still used. Pick the category of the same tab that receives its items.',
   set_category_last: 'The last category of this tab cannot be deleted: every item needs one.',
   set_category_in_use: 'Still used by items; pick the category that receives them.',
+  // Shipped defaults carry a catalogue key; `Re-add default categories` restores
+  // a deleted row and the key of an untouched one.
+  set_category_defaults: 'Re-add default categories',
+  set_category_defaults_hint:
+    'Puts back a shipped category that was deleted and re-labels the ones still using their original name. No item is moved or renamed.',
+  set_category_defaults_confirm: 'Re-add the default categories that are missing? Your own categories are kept.',
+  set_category_defaults_done: 'Default categories restored: {{added}} added, {{relabelled}} re-labelled.',
+  set_category_defaults_none: 'The default categories are already in place.',
+  set_category_defaults_stored: 'Stored as: {{name}}',
+  category_asset_printer: 'Printer',
   set_actions: 'Actions',
   set_edit: 'Edit',
   set_delete: 'Delete',

@@ -42,6 +42,7 @@ import {
   renameCategory,
   reorderFields,
   resetColumns,
+  restoreDefaultCategories,
   rotateApiKey,
   runMigrations,
   saveColumns,
@@ -599,7 +600,25 @@ export function useCategoryMutations() {
     onError,
   });
 
-  return { create, update, remove };
+  /**
+   * "Re-add default categories". Additive on the server, so no confirmation is
+   * needed for the data; the tab still asks, because the shipped name of a
+   * renamed default comes back as an extra row.
+   */
+  const restoreDefaults = useMutation({
+    mutationFn: restoreDefaultCategories,
+    onSuccess: ({ payload, run }) => {
+      seed(payload);
+      if (run.added === 0 && run.relabelled === 0) {
+        toast.success(t('set_category_defaults_none'));
+        return;
+      }
+      toast.success(t('set_category_defaults_done', { added: run.added, relabelled: run.relabelled }));
+    },
+    onError,
+  });
+
+  return { create, update, remove, restoreDefaults };
 }
 
 /** `POST /settings/maintenance/migrate`; the dry run is the default action. */

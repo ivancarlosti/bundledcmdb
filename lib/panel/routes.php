@@ -90,6 +90,8 @@ function panel_routes(): array
         ['DELETE', '/settings/companies/{name}', 'panel_settings_companies_delete'],
         ['GET',   '/settings/categories',  'panel_settings_categories_index'],
         ['POST',  '/settings/categories',  'panel_settings_categories_store'],
+        // Literal path before the `{id}` ones, like /settings/fields/reorder.
+        ['POST',  '/settings/categories/defaults', 'panel_settings_categories_defaults_store'],
         ['PATCH', '/settings/categories/{id}', 'panel_settings_categories_update'],
         ['DELETE', '/settings/categories/{id}', 'panel_settings_categories_delete'],
         ['GET',   '/settings/maintenance', 'panel_settings_maintenance_show'],

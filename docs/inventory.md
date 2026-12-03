@@ -59,8 +59,8 @@ things in one tab and the list does not drift into `Monitor` / `monitor` /
 them in **Settings → Categories** — an admin never sees the tab.
 
 ```
-inventory_categories  id, kind ('asset'|'system'), name, sort_order, created_at/by
-                      UNIQUE (kind, name)
+inventory_categories  id, kind ('asset'|'system'), name, label_key, sort_order,
+                      created_at/by                       UNIQUE (kind, name)
 ```
 
 The shipped vocabulary (migration `2026_11_27_0027_inventory_category_defaults`,
@@ -79,12 +79,41 @@ this order (`sort_order` is presentation only, so `Other` stays last on an
 upgraded database too). Categories a superadmin added are never reordered or
 removed.
 
+### Labels: `label_key` vs the stored name
+
+`name` is the value the item stores, so it stays English. Migration
+`2026_12_02_0028_inventory_category_label_keys` adds `label_key`
+(`category_asset_printer`), which only decides the text a screen renders
+(`t(label_key, { defaultValue: name })`): a pt-BR installation shows *Impressora*
+while the row, the filters, the exports and the API keep `Printer`. A name a
+superadmin typed has `label_key = NULL` — its text is its own label in every
+language — and a rename clears the key for the same reason: the admin's text
+wins over the shipped translation.
+
+**Re-add default categories** (`POST /settings/categories/defaults`) is the only
+maintenance action on the vocabulary. It is additive by construction:
+
+* a shipped name the registry no longer has is inserted again at its canonical
+  `sort_order`;
+* a shipped row that lost its key (a database migrated through `0026`/`0027`
+  before `0028`, or a restored dump) gets the key back — the name is untouched;
+* nothing is deleted, renamed or moved to the other kind, and no item is
+  rewritten.
+
+`meta.added`, `meta.relabelled` and `meta.reordered` report what happened, so a
+second call answers `0 / 0 / 0`: the action is idempotent and safe to repeat.
+`Mobile` is deliberately not in that list — `0028` labels it, but the button does
+not resurrect it on an installation that removed it on purpose.
+
 The rules that follow from that table:
 
 * **The name is stored, not an id.** `inventory_items.category` keeps the text
   (the same choice as `assets.source`), so a list row or an audit entry is
   readable without a join. The registry therefore only decides which names a form
   may submit, and a rename has to cascade.
+* **The label is not the name.** `label_key` changes what a screen prints, never
+  what a request may send: every write, filter, export and audit row keeps the
+  stored name, so a translated label is never accepted as a value.
 * **`kind` is fixed per row.** The Systems form never offers an asset name and
   vice versa (`422 errors.category = "invalid_option"`), so "move it to the other
   tab" is a delete + create, not an edit.
@@ -104,16 +133,17 @@ The rules that follow from that table:
   be verified, so every name is accepted and Settings shows an empty list.
 
 The forms read the vocabulary from `GET /panel-api/v1/meta`
-(`inventoryCategories: [{kind, name}]`), the grid's category `<select>` builds
-its options from the same array, and a stored value that is not in it (legacy
-data, a name deleted by hand) is kept as the current choice instead of being
-silently replaced.
+(`inventoryCategories: [{kind, name, label_key}]`), the grid's category `<select>`
+builds its options from the same array, and a stored value that is not in it
+(legacy data, a name deleted by hand) is kept as the current choice instead of
+being silently replaced.
 
 ## Storage
 
 Both tabs live in one table pair (migration `0025_inventory_items`), plus the
-category registry added by `0026_inventory_categories` and seeded by
-`0027_inventory_category_defaults`:
+category registry added by `0026_inventory_categories`, seeded by
+`0027_inventory_category_defaults` and given its catalogue keys by
+`0028_inventory_category_label_keys`:
 
 ```
 inventory_items       id, kind ('asset'|'system'), name, brand, category, model,
@@ -121,7 +151,8 @@ inventory_items       id, kind ('asset'|'system'), name, brand, category, model,
                       warranty_end, license_expiry, common_usage, notes, company,
                       created_at/by, updated_at/by
 inventory_item_users  item_id, email, assigned_at, assigned_by   (PK item_id+email)
-inventory_categories  id, kind, name, sort_order, created_at/by  (UNIQUE kind+name)
+inventory_categories  id, kind, name, label_key, sort_order, created_at/by
+                      UNIQUE (kind, name)
 ```
 
 `kind` is what makes the two lists disjoint, and it is part of every query, so an

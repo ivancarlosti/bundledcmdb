@@ -13,6 +13,7 @@ import { Alert, Spinner } from '@/components/ui';
 import { useCurrentSession } from '@/features/auth/SessionContext';
 
 import { inventoryEditKey, inventoryListKey, inventoryRoute, type InventoryKind } from './api';
+import { categoryLabelMap } from './categoryLabel';
 import { CommonUsageBadge, InventoryCell, inventoryColumns } from './columns';
 import { useInventoryItem, useInventoryMeta } from './useInventory';
 
@@ -53,6 +54,7 @@ export function InventoryDetailPage({ kind }: { kind: InventoryKind }) {
 
   const row = itemQuery.data;
   const statusLabels = new Map((metaQuery.data?.statuses ?? []).map((status) => [status.value, t(status.label_key)]));
+  const categoryLabels = categoryLabelMap(metaQuery.data?.inventoryCategories ?? [], kind, t);
   const columns = inventoryColumns(kind).filter((column) => column.key !== 'updated_at');
 
   return (
@@ -83,7 +85,14 @@ export function InventoryDetailPage({ kind }: { kind: InventoryKind }) {
           <div key={column.key} className="flex flex-col gap-0.5">
             <dt className="text-xs font-medium text-[var(--color-muted)]">{t(column.labelKey)}</dt>
             <dd className="m-0 text-sm">
-              <InventoryCell row={row} column={column} t={t} locale={locale} statusLabels={statusLabels} />
+              <InventoryCell
+                row={row}
+                column={column}
+                t={t}
+                locale={locale}
+                statusLabels={statusLabels}
+                categoryLabels={categoryLabels}
+              />
             </dd>
           </div>
         ))}

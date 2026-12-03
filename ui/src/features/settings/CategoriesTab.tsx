@@ -6,11 +6,17 @@
  * form of its own kind, and moving a name between kinds is a create + delete,
  * not a rename.
  *
+ * A shipped default carries a catalogue key (`label_key`), so the row is shown in
+ * the reader's language while the stored name — what the item, the filter, the
+ * export and the API carry — stays English and visible next to it. A name an
+ * admin typed or renamed has no key and is shown exactly as typed.
+ *
  * Deleting is the interesting action. An item always has a category, so the
  * delete of a row that still has items asks for the row that receives them (a
  * reassign panel, like the sources tab), and the last row of a kind has its
  * delete button disabled — without any vocabulary left the required field could
- * never be satisfied again.
+ * never be satisfied again. "Re-add default categories" is the way back: it only
+ * inserts what is missing and restores the key of an untouched row.
  */
 
 import { useState, type FormEvent } from 'react';
@@ -30,7 +36,7 @@ const TD = 'px-2 py-1 text-sm';
 export function CategoriesTab({ labelledBy }: { labelledBy: string }) {
   const { t } = useTranslation();
   const query = useCategories(true);
-  const { create, update, remove } = useCategoryMutations();
+  const { create, update, remove, restoreDefaults } = useCategoryMutations();
 
   /** `null` = closed, `'new'` = create, a number = the id being renamed. */
   const [editing, setEditing] = useState<'new' | number | null>(null);
@@ -57,6 +63,8 @@ export function CategoriesTab({ labelledBy }: { labelledBy: string }) {
     create.reset();
     update.reset();
     setEditing(row.id);
+    // The stored name, not its label: renaming is what an admin types, and the
+    // rename rewrites the items, so the translated text must never be submitted.
     setForm({ kind: row.kind, name: row.name });
   };
 
@@ -64,6 +72,23 @@ export function CategoriesTab({ labelledBy }: { labelledBy: string }) {
     setEditing(null);
     setForm({ kind: 'asset', name: '' });
   };
+
+  /**
+   * "Re-add default categories". The server side is additive (it restores a
+   * deleted shipped row and its label, never touching items or custom rows), so
+   * the confirm is about the visible side effect: the shipped name of a renamed
+   * default comes back as an extra row.
+   */
+  const requestRestore = () => {
+    restoreDefaults.reset();
+    if (window.confirm(t('set_category_defaults_confirm'))) {
+      restoreDefaults.mutate();
+    }
+  };
+
+  /** Displayed text of a row: the catalogue label, or the stored name. */
+  const rowLabel = (row: CategoryRow) =>
+    row.label_key === null ? row.name : t(row.label_key, { defaultValue: row.name });
 
   const closeDelete = () => {
     setDeleting(null);
@@ -99,7 +124,7 @@ export function CategoriesTab({ labelledBy }: { labelledBy: string }) {
       setTarget(firstTarget?.name ?? '');
       return;
     }
-    if (window.confirm(t('set_category_delete_confirm', { name: row.name }))) {
+    if (window.confirm(t('set_category_delete_confirm', { name: rowLabel(row) }))) {
       remove.mutate({ id: row.id, reassignTo: null });
     }
   };
@@ -148,9 +173,19 @@ export function CategoriesTab({ labelledBy }: { labelledBy: string }) {
     <section aria-labelledby={labelledBy} className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
         <p className="m-0 text-sm text-[var(--color-muted)]">{t('set_categories_intro')}</p>
-        <Button className="ms-auto" variant="primary" onClick={openCreate}>
-          {t('set_category_add')}
-        </Button>
+        <span className="ms-auto flex flex-wrap items-center gap-2">
+          <Button
+            variant="ghost"
+            disabled={restoreDefaults.isPending}
+            title={t('set_category_defaults_hint')}
+            onClick={requestRestore}
+          >
+            {t('set_category_defaults')}
+          </Button>
+          <Button variant="primary" onClick={openCreate}>
+            {t('set_category_add')}
+          </Button>
+        </span>
       </div>
 
       {editing === null ? null : (
@@ -207,7 +242,9 @@ export function CategoriesTab({ labelledBy }: { labelledBy: string }) {
 
       {deleting === null ? null : (
         <form onSubmit={submitDelete} className="card flex flex-col gap-3 p-4">
-          <h3 className="m-0 text-sm font-semibold">{t('set_category_reassign_title', { name: deleting.name })}</h3>
+          <h3 className="m-0 text-sm font-semibold">
+            {t('set_category_reassign_title', { name: rowLabel(deleting) })}
+          </h3>
           <p className="m-0 text-sm text-[var(--color-muted)]">{t('set_category_reassign_intro')}</p>
           <div className="flex flex-wrap items-end gap-3">
             <label
@@ -218,7 +255,7 @@ export function CategoriesTab({ labelledBy }: { labelledBy: string }) {
               <Select id="category-move-target" value={target} onChange={(event) => setTarget(event.target.value)}>
                 {targetsOf(deleting).map((candidate) => (
                   <option key={candidate.id} value={candidate.name}>
-                    {candidate.name}
+                    {rowLabel(candidate)}
                   </option>
                 ))}
               </Select>
@@ -261,7 +298,16 @@ export function CategoriesTab({ labelledBy }: { labelledBy: string }) {
                     const hint = last ? 'set_category_last' : row.usage > 0 ? 'set_category_in_use' : null;
                     return (
                       <tr key={row.id} className="border-b border-[var(--color-border)] last:border-0">
-                        <td className={TD}>{row.name}</td>
+                        <td className={TD}>
+                          {rowLabel(row)}
+                          {row.label_key === null ? null : (
+                            // The stored value is what the item, the filter and the
+                            // export carry, so it stays visible next to the label.
+                            <span className="ms-2 text-xs text-[var(--color-muted)]">
+                              {t('set_category_defaults_stored', { name: row.name })}
+                            </span>
+                          )}
+                        </td>
                         <td className={TD}>
                           <span className="text-xs text-[var(--color-muted)]">
                             {t('set_category_usage', { count: row.usage })}

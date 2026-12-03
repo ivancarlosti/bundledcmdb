@@ -15,6 +15,7 @@ import { useCurrentSession } from '@/features/auth/SessionContext';
 import { DataGrid } from '@/features/grid/DataGrid';
 
 import { inventoryEmptyKey, inventoryListKey, inventoryNewKey, inventoryRoute, type InventoryKind } from './api';
+import { categoryLabel, categoryLabelMap } from './categoryLabel';
 import { buildInventoryColumns } from './columns';
 import {
   applyInventoryFilters,
@@ -60,9 +61,14 @@ export function InventoryGridPage({ kind }: { kind: InventoryKind }) {
     return () => window.clearTimeout(timer);
   }, [search, state.q, update]);
 
+  const categoryLabels = useMemo(
+    () => categoryLabelMap(metaQuery.data?.inventoryCategories ?? [], kind, t),
+    [metaQuery.data?.inventoryCategories, kind, t],
+  );
+
   const columns = useMemo(
-    () => buildInventoryColumns(kind, t, locale, metaQuery.data?.statuses ?? []),
-    [kind, t, locale, metaQuery.data?.statuses],
+    () => buildInventoryColumns(kind, t, locale, metaQuery.data?.statuses ?? [], categoryLabels),
+    [kind, t, locale, metaQuery.data?.statuses, categoryLabels],
   );
 
   const payload = listQuery.data;
@@ -157,7 +163,7 @@ export function InventoryGridPage({ kind }: { kind: InventoryKind }) {
             <option value="">{t('all')}</option>
             {categoryOptions.map((category) => (
               <option key={category} value={category}>
-                {category}
+                {categoryLabel(categoryLabels, category)}
               </option>
             ))}
           </Select>

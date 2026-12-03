@@ -280,11 +280,17 @@ function panel_meta_show(array $params = []): array
     // Category vocabulary offered by the Assets/Systems forms, per kind. A
     // database without migration `2026_11_26_0026` answers with an empty list,
     // which the SPA reads as "no registry" and falls back to a text input.
+    // `label_key` is the catalogue key of a shipped default: the SPA shows
+    // `t(label_key)` and falls back to `name`, which stays the value on the item.
     $inventoryCategories = [];
     if ($pdo !== null) {
         foreach (inventory_kinds() as $kind) {
-            foreach (inventory_category_names($pdo, $kind) as $name) {
-                $inventoryCategories[] = ['kind' => $kind, 'name' => $name];
+            foreach (inventory_categories($pdo, $kind) as $category) {
+                $inventoryCategories[] = [
+                    'kind'      => $kind,
+                    'name'      => $category['name'],
+                    'label_key' => $category['label_key'],
+                ];
             }
         }
     }

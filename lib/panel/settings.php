@@ -1587,7 +1587,58 @@ function panel_settings_categories_delete(array $params = []): array
 }
 
 /**
- * Registry rows with their item counts, kind by kind in display order.
+ * POST /settings/categories/defaults — "Re-add default categories".
+ *
+ * Puts back a shipped default that was deleted and gives an untouched one its
+ * catalogue key back. Additive only: it never deletes or renames a registry row
+ * and never writes `inventory_items`, so no item changes category. Repeating the
+ * call is a no-op (an idempotent button is a safe button).
+ *
+ * `409 unmigrated` when the registry table does not exist at all: there is no
+ * vocabulary to restore into.
+ */
+function panel_settings_categories_defaults_store(array $params = []): array
+{
+    $actor = panel_settings_writer('settings.categories');
+    $pdo = db();
+
+    if (!db_table_exists($pdo, 'inventory_categories')) {
+        throw new ApiError(
+            'unmigrated',
+            'The category registry does not exist yet; run the migrations first.',
+            409
+        );
+    }
+
+    $email = (string) ($actor['email'] ?? 'system');
+    $result = inventory_categories_restore_defaults($pdo, $email);
+
+    // One row per field in the Logs diff: it reads `from → to`, so the list of
+    // names goes on the "to" side and the previous state stays empty.
+    $changes = [];
+    if ($result['added'] !== []) {
+        $changes['added'] = [null, implode(', ', $result['added'])];
+    }
+    if ($result['relabelled'] !== []) {
+        $changes['relabelled'] = [null, implode(', ', $result['relabelled'])];
+    }
+    if ($changes !== []) {
+        panel_settings_audit($pdo, $actor, 'update', 'category', 'defaults', 'default categories', $changes);
+    }
+
+    return [
+        'data' => panel_settings_categories_payload($pdo),
+        'meta' => [
+            'added'      => count($result['added']),
+            'relabelled' => count($result['relabelled']),
+            'reordered'  => $result['reordered'],
+        ],
+    ];
+}
+
+/**
+ * Registry rows with their item counts and catalogue keys, kind by kind in
+ * display order.
  *
  * The usage map is one grouped query instead of N counts: the tab renders every
  * category of both kinds at once.
@@ -1612,10 +1663,14 @@ function panel_settings_categories_payload(PDO $pdo): array
         foreach (inventory_categories($pdo, $kind) as $row) {
             $name = (string) $row['name'];
             $categories[] = [
-                'id'    => (int) $row['id'],
-                'kind'  => $kind,
-                'name'  => $name,
-                'usage' => $usage[$kind . "\x1f" . $name] ?? 0,
+                'id'        => (int) $row['id'],
+                'kind'      => $kind,
+                'name'      => $name,
+                // Catalogue key of a shipped default; the SPA renders
+                // `t(label_key) ?? name`, so the stored name stays visible as
+                // what the item and the API carry.
+                'label_key' => $row['label_key'] ?? null,
+                'usage'     => $usage[$kind . "\x1f" . $name] ?? 0,
             ];
         }
     }

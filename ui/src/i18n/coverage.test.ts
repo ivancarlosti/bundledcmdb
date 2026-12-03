@@ -116,6 +116,7 @@ describe('i18n catalogues', () => {
       const required = [...enUS.keys()].filter((key) =>
         [
           'asset_',
+          'category_',
           'inventory_',
           'perm_',
           'logs_',

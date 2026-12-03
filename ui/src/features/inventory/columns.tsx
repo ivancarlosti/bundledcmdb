@@ -14,6 +14,7 @@ import { StatusPill } from '@/features/devices/StatusPill';
 import { formatDate } from '@/lib/format';
 
 import type { InventoryKind, InventoryRow } from './api';
+import { categoryLabel } from './categoryLabel';
 
 export type InventoryCellType = 'text' | 'status' | 'date' | 'users';
 
@@ -98,12 +99,15 @@ export function InventoryCell({
   t,
   locale,
   statusLabels,
+  categoryLabels,
 }: {
   row: InventoryRow;
   column: InventoryColumn;
   t: TFunction;
   locale: string;
   statusLabels: Map<string, string>;
+  /** Stored category name → label; a name without a label prints as stored. */
+  categoryLabels?: ReadonlyMap<string, string>;
 }) {
   const raw = row[column.key];
 
@@ -137,9 +141,12 @@ export function InventoryCell({
   }
 
   const text = String(raw);
+  // The category column shows the catalogue label of a shipped default while the
+  // row keeps the stored name (what the API and the exports carry).
+  const shown = column.key === 'category' && categoryLabels !== undefined ? categoryLabel(categoryLabels, text) : text;
   return (
-    <span className="block max-w-[26ch] truncate" title={text}>
-      {text}
+    <span className="block max-w-[26ch] truncate" title={shown}>
+      {shown}
     </span>
   );
 }
@@ -150,6 +157,7 @@ export function buildInventoryColumns(
   t: TFunction,
   locale: string,
   statuses: { value: string; label_key: string }[],
+  categoryLabels?: ReadonlyMap<string, string>,
 ): ColumnDef<InventoryRow, unknown>[] {
   const statusLabels = new Map(statuses.map((status) => [status.value, t(status.label_key)]));
 
@@ -159,7 +167,14 @@ export function buildInventoryColumns(
     header: t(column.labelKey),
     enableSorting: column.sortable,
     cell: ({ row }) => (
-      <InventoryCell row={row.original} column={column} t={t} locale={locale} statusLabels={statusLabels} />
+      <InventoryCell
+        row={row.original}
+        column={column}
+        t={t}
+        locale={locale}
+        statusLabels={statusLabels}
+        categoryLabels={categoryLabels}
+      />
     ),
   }));
 }
