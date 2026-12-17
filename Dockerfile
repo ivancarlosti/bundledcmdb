@@ -1,13 +1,13 @@
 # Stage 1: Build dependencies
-FROM composer:2 AS vendor
-COPY composer.json composer.json
-# COPY composer.lock composer.lock # No lock file yet
+FROM composer:2.11.4 AS vendor
+COPY composer.json composer.lock ./
+
 COPY auth_keycloak.php auth_keycloak.php
 COPY s3_client.php s3_client.php
 RUN export COMPOSER_PROCESS_TIMEOUT=2000 && composer install --no-dev --ignore-platform-reqs --no-scripts --prefer-dist
 
 # Stage 2: Build the SPA (Node never reaches the runtime image)
-FROM node:24-alpine AS ui
+FROM node:26-alpine AS ui
 WORKDIR /src/ui
 COPY ui/package.json ui/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -16,7 +16,7 @@ COPY ui/ ./
 RUN npm run build
 
 # Stage 3: Final image
-FROM php:8.5-fpm-alpine
+FROM php:8.6.0-fpm-alpine
 
 # Release stamp. .github/workflows/build.yml passes both as build args; without
 # the ARG declarations the engine drops them and every image reports a version

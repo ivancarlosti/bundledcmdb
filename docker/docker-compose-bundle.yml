@@ -31,7 +31,7 @@ name: bundledcmdb-bundle
 
 services:
   db:
-    image: mariadb:11
+    image: mariadb:12.3.4
     container_name: bcmdb-bundle-db
     restart: unless-stopped
     environment:

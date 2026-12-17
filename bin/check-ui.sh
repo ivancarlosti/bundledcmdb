@@ -12,7 +12,7 @@
 #                                  # browsers needed once:
 #                                  #   npx --prefix ui playwright install chromium
 #
-# Node 24 is required (ui/package.json `engines`). Exit code 0 = all gates passed.
+# Node 26 is used by the Docker/CI build (ui/package.json `engines`). Exit code 0 = all gates passed.
 
 set -eu
 
