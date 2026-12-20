@@ -1,3 +1,5 @@
+## [16.9.3](https://github.com/ivancarlosti/bundledcmdb/compare/v16.9.2...v16.9.3) (2026-12-20)
+
 ## [16.9.2](https://github.com/ivancarlosti/bundledcmdb/compare/v16.9.1...v16.9.2) (2026-12-17)
 
 ## [16.9.1](https://github.com/ivancarlosti/bundledcmdb/compare/v16.9.0...v16.9.1) (2026-12-03)
