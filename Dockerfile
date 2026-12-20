@@ -16,7 +16,7 @@ COPY ui/ ./
 RUN npm run build
 
 # Stage 3: Final image
-FROM php:8.6.0-fpm-alpine
+FROM php:8.6.1-fpm-alpine
 
 # Release stamp. .github/workflows/build.yml passes both as build args; without
 # the ARG declarations the engine drops them and every image reports a version
@@ -27,9 +27,11 @@ ARG COMMIT=unknown
 ENV APP_VERSION=${VERSION} \
     APP_COMMIT=${COMMIT}
 
-# Install Nginx and MariaDB client; install PHP extensions (mysqli, pdo_mysql) and clean up
-RUN apk add --no-cache --update nginx \
-  && docker-php-ext-install mysqli pdo pdo_mysql \
+# Install Nginx and PHP extensions (mysqli, pdo_mysql, mbstring) and clean up
+RUN apk add --no-cache --update nginx oniguruma \
+  && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS oniguruma-dev \
+  && docker-php-ext-install mysqli pdo pdo_mysql mbstring \
+  && apk del .build-deps \
   && rm -rf /var/cache/apk/* /tmp/*
 
 # Copy dependencies from vendor stage
